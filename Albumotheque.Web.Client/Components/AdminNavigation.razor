@@ -1,0 +1,105 @@
+@implements IDisposable
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Albumotheque.Web.Client.Services
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inject HttpClient ApiClient
+@inject AdminReportCountState ReportCountState
+@inject NavigationManager Navigation
+@inject ILogger<AdminNavigation> Logger
+
+@if (isVisible)
+{
+    <nav class="admin-navigation" aria-label="Navigation d’administration">
+        <a href="/admin">Tableau de bord</a>
+        <a class="admin-navigation__reports" href="/admin/reports">
+            Signalements
+            @if (pendingReportCount is int count)
+            {
+                <span class="admin-navigation__badge" aria-label="@($"{count} signalement(s) en attente")">
+                    @count
+                </span>
+            }
+        </a>
+        <a href="/admin/comments">Commentaires</a>
+        <a href="/admin/featured">Albums mis en avant</a>
+        <a href="/admin/suggestions">Suggestions</a>
+        <a href="/admin/itunes">Importer depuis iTunes</a>
+    </nav>
+}
+
+@code {
+    private bool isVisible;
+    private int? pendingReportCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        ReportCountState.Changed += OnReportCountChanged;
+        isVisible = IsAdminRoute();
+        if (isVisible)
+        {
+            await LoadCountAsync();
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            isVisible = IsAdminRoute();
+            if (isVisible)
+            {
+                await LoadCountAsync();
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private void OnReportCountChanged() =>
+        _ = InvokeAsync(async () =>
+        {
+            if (isVisible)
+            {
+                await LoadCountAsync();
+                StateHasChanged();
+            }
+        });
+
+    private async Task LoadCountAsync()
+    {
+        try
+        {
+            var statistics = await ApiClient.GetFromJsonAsync<AdminStatisticsDto>(
+                "api/admin/statistics");
+            pendingReportCount = statistics?.PendingReportCount
+                ?? throw new JsonException("The pending report count was missing.");
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load the pending report navigation count.");
+            pendingReportCount = null;
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The admin report count response was invalid.");
+            pendingReportCount = null;
+        }
+    }
+
+    private bool IsAdminRoute() =>
+        Navigation.ToBaseRelativePath(Navigation.Uri)
+            .StartsWith("admin", StringComparison.OrdinalIgnoreCase);
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        ReportCountState.Changed -= OnReportCountChanged;
+    }
+}

@@ -1,7 +1,10 @@
 @using System.Net.Http.Json
+@using System.Net
 @using System.Security.Claims
+@using System.ComponentModel.DataAnnotations
 @using Albumotheque.Contracts
 @using Albumotheque.Web.Client.Services
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
 @inject PublicCatalogClient CatalogClient
 @inject HttpClient AuthenticatedHttpClient
 @inject AuthenticationStateProvider AuthenticationStateProvider
@@ -15,6 +18,11 @@
             <h2 id="comments-heading">Commentaires <span>(@comments.Count)</span></h2>
         </div>
     </div>
+
+    @if (!string.IsNullOrWhiteSpace(reportSuccessMessage))
+    {
+        <p class="notice notice--success" role="status">@reportSuccessMessage</p>
+    }
 
     @if (isLoading)
     {
@@ -85,6 +93,63 @@
                                 </button>
                             </div>
                         }
+                        <AuthorizeView>
+                            <Authorized>
+                                @if (!CanManage(comment) && !reportedCommentIds.Contains(comment.Id))
+                                {
+                                    <button class="text-button album-comment__report"
+                                            type="button"
+                                            @onclick="() => BeginReport(comment.Id)">
+                                        Signaler
+                                    </button>
+                                }
+                            </Authorized>
+                        </AuthorizeView>
+                        @if (selectedReportCommentId == comment.Id)
+                        {
+                            <div class="comment-report-dialog"
+                                 role="dialog"
+                                 aria-modal="true"
+                                 aria-labelledby="@($"report-heading-{comment.Id}")">
+                                <h3 id="@($"report-heading-{comment.Id}")">Signaler ce commentaire</h3>
+                                <EditForm Model="reportRequest" OnValidSubmit="SubmitReportAsync">
+                                    <DataAnnotationsValidator />
+                                    <div class="comment-form__field">
+                                        <label for="@($"report-reason-{comment.Id}")">Motif</label>
+                                        <InputSelect id="@($"report-reason-{comment.Id}")"
+                                                     @bind-Value="reportRequest.Reason">
+                                            <option value="">Choisir un motif</option>
+                                            <option value="InappropriateContent">Contenu inapproprié</option>
+                                            <option value="Harassment">Insultes ou harcèlement</option>
+                                            <option value="Spam">Spam ou publicité</option>
+                                            <option value="Discrimination">Propos discriminatoires</option>
+                                            <option value="Other">Autre</option>
+                                        </InputSelect>
+                                        <ValidationMessage For="@(() => reportRequest.Reason)" />
+                                    </div>
+                                    <div class="comment-form__field">
+                                        <label for="@($"report-description-{comment.Id}")">
+                                            Précisions (facultatif)
+                                        </label>
+                                        <InputTextArea id="@($"report-description-{comment.Id}")"
+                                                       @bind-Value="reportRequest.Description"
+                                                       maxlength="1000"
+                                                       rows="3" />
+                                    </div>
+                                    <div class="comment-form__actions">
+                                        <button class="button button--primary" type="submit" disabled="@isSaving">
+                                            @(isSaving ? "Envoi…" : "Envoyer le signalement")
+                                        </button>
+                                        <button class="button button--secondary"
+                                                type="button"
+                                                disabled="@isSaving"
+                                                @onclick="CancelReport">
+                                            Annuler
+                                        </button>
+                                    </div>
+                                </EditForm>
+                            </div>
+                        }
                     }
                 </article>
             }
@@ -128,9 +193,13 @@
 
     private readonly SaveCommentRequest newRequest = new() { Content = string.Empty };
     private readonly SaveCommentRequest editRequest = new() { Content = string.Empty };
+    private readonly CommentReportFormModel reportRequest = new();
     private List<CommentDto> comments = [];
+    private readonly HashSet<Guid> reportedCommentIds = [];
     private string? currentUserName;
+    private string? reportSuccessMessage;
     private Guid? editingCommentId;
+    private Guid? selectedReportCommentId;
     private bool isLoading;
     private bool isSaving;
     private string? errorMessage;
@@ -145,8 +214,22 @@
             currentUserName = user.FindFirst("preferred_username")?.Value
                 ?? user.FindFirst(ClaimTypes.Name)?.Value
                 ?? user.Identity?.Name;
+            if (user.Identity?.IsAuthenticated == true)
+            {
+                var reports = await AuthenticatedHttpClient.GetFromJsonAsync<List<ProfileCommentReportDto>>(
+                    "api/profile/reports");
+                reportedCommentIds.Clear();
+                foreach (var report in reports ?? [])
+                {
+                    reportedCommentIds.Add(report.CommentId);
+                }
+            }
 
             comments = await CatalogClient.GetCommentsAsync(AlbumId) ?? [];
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
         }
         catch (HttpRequestException exception)
         {
@@ -175,6 +258,63 @@
     }
 
     private void CancelEdit() => editingCommentId = null;
+
+    private void BeginReport(Guid commentId)
+    {
+        selectedReportCommentId = commentId;
+        reportRequest.Reason = string.Empty;
+        reportRequest.Description = null;
+        errorMessage = null;
+        reportSuccessMessage = null;
+    }
+
+    private void CancelReport() => selectedReportCommentId = null;
+
+    private async Task SubmitReportAsync()
+    {
+        if (selectedReportCommentId is not Guid commentId)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            using var response = await AuthenticatedHttpClient.PostAsJsonAsync(
+                $"api/comments/{commentId}/reports",
+                new CreateCommentReportRequest
+                {
+                    Reason = reportRequest.Reason,
+                    Description = reportRequest.Description
+                });
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                reportedCommentIds.Add(commentId);
+                selectedReportCommentId = null;
+                errorMessage = "Vous avez déjà signalé ce commentaire.";
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            reportedCommentIds.Add(commentId);
+            selectedReportCommentId = null;
+            reportSuccessMessage = "Merci, votre signalement a été transmis à la modération.";
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not report comment {CommentId}.", commentId);
+            errorMessage = "Impossible d’envoyer le signalement. Réessayez plus tard.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
 
     private async Task SaveCommentAsync()
     {
@@ -245,5 +385,14 @@
     private async Task ReloadCommentsAsync()
     {
         comments = await CatalogClient.GetCommentsAsync(AlbumId) ?? [];
+    }
+
+    private sealed class CommentReportFormModel
+    {
+        [Required]
+        public string Reason { get; set; } = string.Empty;
+
+        [StringLength(1000)]
+        public string? Description { get; set; }
     }
 }

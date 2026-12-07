@@ -17,20 +17,12 @@ builder.AddServiceDefaults();
 // Add services to the container.
 builder.Services.AddProblemDetails();
 builder.Services.AddMemoryCache();
-builder.Services.AddSingleton<MusicBrainzRequestGate>();
-var musicBrainzUserAgent = builder.Configuration["MusicBrainz:UserAgent"]
-    ?? "Albumotheque/1.0 (+https://github.com/)";
-builder.Services.AddHttpClient<IMusicBrainzClient, MusicBrainzClient>(client =>
+builder.Services.AddSingleton<ITunesRequestGate>();
+builder.Services.AddHttpClient<IITunesMusicClient, ITunesMusicClient>(client =>
 {
-    client.BaseAddress = new Uri("https://musicbrainz.org/ws/2/");
+    client.BaseAddress = new Uri("https://itunes.apple.com/");
     client.Timeout = TimeSpan.FromSeconds(10);
-    client.DefaultRequestHeaders.UserAgent.ParseAdd(musicBrainzUserAgent);
-});
-builder.Services.AddHttpClient("CoverArtArchive", client =>
-{
-    client.BaseAddress = new Uri("https://coverartarchive.org/");
-    client.Timeout = TimeSpan.FromSeconds(10);
-    client.DefaultRequestHeaders.UserAgent.ParseAdd(musicBrainzUserAgent);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("Albumotheque/1.0");
 });
 var connectionString = builder.Configuration.GetConnectionString("albumothequedb")
     ?? throw new InvalidOperationException("The 'albumothequedb' connection string is not configured.");
@@ -68,9 +60,10 @@ builder.Services.AddCors(options =>
 builder.Services.AddTransient<IClaimsTransformation, KeycloakRoleClaimsTransformation>();
 builder.Services.AddScoped<IAlbumInteractionService, AlbumInteractionService>();
 builder.Services.AddScoped<ICommentService, CommentService>();
+builder.Services.AddScoped<ICommentReportService, CommentReportService>();
 builder.Services.AddScoped<IAlbumSuggestionService, AlbumSuggestionService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
-builder.Services.AddScoped<IMusicBrainzImportService, MusicBrainzImportService>();
+builder.Services.AddScoped<IITunesImportService, ITunesImportService>();
 builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin")));
 
@@ -91,7 +84,7 @@ app.MapRatingEndpoints();
 app.MapCommentEndpoints();
 app.MapAlbumSuggestionEndpoints();
 app.MapAdminEndpoints();
-app.MapMusicBrainzEndpoints();
+app.MapITunesEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

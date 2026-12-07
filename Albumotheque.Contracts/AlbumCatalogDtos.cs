@@ -30,6 +30,7 @@ public sealed record AlbumDetailDto(
     int FavoriteCount,
     int CommentCount,
     bool IsFeatured,
+    string? AppleStoreUrl,
     IReadOnlyList<AlbumTrackDto> Tracks);
 
 /// <summary>A track belonging to an album.</summary>
@@ -39,7 +40,56 @@ public sealed record AlbumTrackDto(
     string Title,
     int? DurationMilliseconds);
 
-/// <summary>A MusicBrainz release returned to an administrator.</summary>
+/// <summary>An iTunes album returned to an administrator.</summary>
+public sealed record ITunesAlbumDto(
+    long CollectionId,
+    long? ArtistId,
+    string Title,
+    string ArtistName,
+    DateOnly? ReleaseDate,
+    string GenreName,
+    string CoverUrl,
+    bool CoverAvailable,
+    string? AppleStoreUrl,
+    int? TrackCount,
+    bool AlreadyImported,
+    IReadOnlyList<AlbumTrackDto> Tracks);
+
+/// <summary>Optional corrections applied when importing an iTunes album.</summary>
+public sealed record ImportITunesAlbumRequest
+{
+    [System.ComponentModel.DataAnnotations.Required]
+    public required long CollectionId { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(200)]
+    public string? Title { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(160)]
+    public string? ArtistName { get; init; }
+
+    public DateOnly? ReleaseDate { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(80)]
+    public string? GenreName { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(2048)]
+    public string? CoverUrl { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(2048)]
+    public string? AppleStoreUrl { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(4000)]
+    public string? Description { get; init; }
+}
+
+/// <summary>Result of importing an iTunes album.</summary>
+public sealed record ITunesImportResultDto(
+    Guid AlbumId,
+    string Title,
+    string ArtistName,
+    bool AlreadyPresent);
+
+/// <summary>Legacy MusicBrainz release metadata retained for existing catalogue imports.</summary>
 public sealed record MusicBrainzReleaseDto(
     Guid MusicBrainzId,
     Guid? ArtistMusicBrainzId,
@@ -51,7 +101,7 @@ public sealed record MusicBrainzReleaseDto(
     bool AlreadyImported,
     IReadOnlyList<AlbumTrackDto> Tracks);
 
-/// <summary>Optional corrections applied when importing a MusicBrainz release.</summary>
+/// <summary>Legacy MusicBrainz import payload retained for compatibility.</summary>
 public sealed record ImportMusicBrainzReleaseRequest
 {
     [System.ComponentModel.DataAnnotations.Required]
@@ -75,12 +125,52 @@ public sealed record ImportMusicBrainzReleaseRequest
     public string? Description { get; init; }
 }
 
-/// <summary>Result of importing a MusicBrainz release.</summary>
+/// <summary>Legacy MusicBrainz import result retained for compatibility.</summary>
 public sealed record MusicBrainzImportResultDto(
     Guid AlbumId,
     string Title,
     string ArtistName,
     bool AlreadyPresent);
+
+/// <summary>One report submitted by the current user.</summary>
+public sealed record ProfileCommentReportDto(
+    Guid Id,
+    Guid CommentId,
+    string AlbumTitle,
+    string Reason,
+    string? Description,
+    string Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ReviewedAt);
+
+/// <summary>A report reason and optional explanation for a comment.</summary>
+public sealed record CreateCommentReportRequest
+{
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.StringLength(32)]
+    public required string Reason { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(1000)]
+    public string? Description { get; init; }
+}
+
+/// <summary>A report attached to a comment in the administrator queue.</summary>
+public sealed record CommentReportDetailDto(
+    string Reason,
+    string? Description,
+    DateTimeOffset CreatedAt);
+
+/// <summary>A unique comment with all its pending reports for moderation.</summary>
+public sealed record CommentReportQueueItemDto(
+    Guid CommentId,
+    string AuthorName,
+    Guid AlbumId,
+    string AlbumTitle,
+    string ArtistName,
+    string Content,
+    DateTimeOffset CommentCreatedAt,
+    int ReportCount,
+    IReadOnlyList<CommentReportDetailDto> Reports);
 
 /// <summary>A music genre available for catalogue filtering.</summary>
 public sealed record GenreDto(Guid Id, string Name);
@@ -196,7 +286,10 @@ public sealed record AdminStatisticsDto(
     int TotalComments,
     int CommentsToModerate,
     int FeaturedAlbumCount,
-    int PendingSuggestionCount);
+    int PendingSuggestionCount,
+    int PendingReportCount,
+    int ProcessedReportCount,
+    int DeletedCommentAfterReportCount);
 
 /// <summary>A comment with its author and album information for moderation.</summary>
 public sealed record AdminCommentDto(
@@ -216,6 +309,22 @@ public sealed record FeaturedAlbumAdminDto(
     string ArtistName,
     string CoverUrl,
     DateTimeOffset FeaturedAt);
+
+/// <summary>An album result for administrator featured-album search.</summary>
+public sealed record AdminAlbumSearchDto(
+    Guid Id,
+    string Title,
+    string ArtistName,
+    DateOnly ReleaseDate,
+    string GenreName,
+    string CoverUrl,
+    bool IsFeatured);
+
+/// <summary>Ordered album identifiers for the featured selection.</summary>
+public sealed record ReorderFeaturedAlbumsRequest
+{
+    public required IReadOnlyList<Guid> AlbumIds { get; init; }
+}
 
 /// <summary>An album suggestion with submitter identity for administrative review.</summary>
 public sealed record AdminAlbumSuggestionDto(

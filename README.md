@@ -9,7 +9,8 @@ Albumothèque est une bibliothèque musicale virtuelle : les visiteurs peuvent d
 - Fiches détaillées avec notes et commentaires.
 - Profil utilisateur : favoris, notes, commentaires et suggestions.
 - Administration protégée par le rôle Keycloak `Admin` : modération, sélection éditoriale et traitement des suggestions.
-- Recherche et importation administrateur depuis MusicBrainz, pochettes Cover Art Archive et pistes disponibles.
+- Recherche et importation administrateur depuis l’API iTunes, avec pistes et liens Apple Store.
+- Signalement des commentaires et file de modération administrateur avec conservation de l’historique.
 - Données de démonstration fictives ; l’application reste utilisable sans disponibilité des services musicaux externes.
 
 ## Technologies et architecture
@@ -103,15 +104,21 @@ Les endpoints publics du catalogue sont sous `/api/albums` et `/api/genres`. Les
 
 En environnement de développement, le document OpenAPI est accessible sur l'API à `/openapi/v1.json` ; consultez Aspire pour connaître son port courant.
 
-### Import MusicBrainz
+### Recherche et import iTunes
 
-Depuis **Administration → Importer depuis MusicBrainz**, un administrateur peut rechercher une sortie, vérifier/corriger les métadonnées et importer l’album. Le parcours de traitement d’une suggestion propose aussi cette recherche et accepte la suggestion dans la même transaction que l’import.
+Depuis **Administration → Importer depuis iTunes**, un administrateur peut rechercher un album, consulter ses métadonnées et ses pistes, corriger les informations, puis l’importer. Le parcours d’une suggestion permet également de rechercher un album iTunes et d’accepter la suggestion avec l’import.
 
-Les appels MusicBrainz et Cover Art Archive sont effectués uniquement par l’API, après une action explicite d’administration. Les réponses de recherche/détail et la disponibilité des pochettes sont mises en cache en mémoire ; MusicBrainz est limité à une requête par seconde par instance de l’API et les requêtes ont un délai maximal de 10 secondes. Les MBID d’album et d’artiste, ainsi que les pistes récupérées, sont persistés localement. Les champs absents peuvent être corrigés avant l’import ; si aucune pochette n’est disponible, l’image locale de remplacement est utilisée.
+Toutes les requêtes vers l’API iTunes sont faites par le back-end. Les réponses de recherche sont mises en cache 15 minutes et les détails 6 heures ; un limiteur partagé entre les requêtes de l’instance respecte environ 20 requêtes par minute. Les appels ont un délai maximal de 10 secondes. L’identifiant de collection Apple et le lien Apple Store sont conservés en base, avec prévention des doublons par identifiant Apple ou par titre/artiste.
 
-Un User-Agent identifiable est envoyé par défaut (`Albumotheque/1.0 (+https://github.com/)`). Pour fournir les coordonnées de votre dépôt public à MusicBrainz, configurez localement la variable `MusicBrainz__UserAgent`, par exemple `Albumotheque/1.0 (+https://github.com/<compte>/<depot>)`. Ne mettez pas cette configuration dans un secret ; elle ne contient aucune donnée sensible.
+Les pochettes Apple restent référencées par leur URL CDN et ne sont ni téléchargées ni hébergées par Albumothèque. Elles ne sont affichées qu’avec le lien vers la page correspondante sur Apple Music/iTunes ; l’image locale de remplacement est utilisée si aucune pochette valide n’est disponible. Les données manquantes peuvent être corrigées avant importation, et le catalogue existant reste utilisable lorsque le service externe est indisponible.
 
-Les endpoints d’administration correspondants sont `GET /api/admin/musicbrainz/search`, `GET /api/admin/musicbrainz/releases/{musicBrainzId}`, `POST /api/admin/musicbrainz/import` et `POST /api/admin/musicbrainz/suggestions/{suggestionId}/import`. Ils exigent tous le rôle Keycloak `Admin`.
+Les endpoints d’administration iTunes sont `GET /api/admin/itunes/search`, `GET /api/admin/itunes/albums/{collectionId}`, `POST /api/admin/itunes/import` et `POST /api/admin/itunes/suggestions/{suggestionId}/import`. Ils exigent tous le rôle Keycloak `Admin`.
+
+### Signalements et modération
+
+Les utilisateurs authentifiés peuvent signaler une fois le commentaire d’un autre utilisateur. Les signalements sont conservés en base ; la file `/admin/reports` ne montre que les commentaires ayant des signalements en attente, regroupés par commentaire. Un administrateur peut conserver le commentaire (signalements classés) ou le supprimer (suppression logique, historique conservé). L’accès à la file et aux actions est protégé par le rôle `Admin`.
+
+Les signalements personnels sont consultables sur `GET /api/profile/reports`. Les principaux endpoints de modération sont `GET /api/admin/reports`, `GET /api/admin/reports/{commentId}`, `POST /api/admin/reports/{commentId}/dismiss` et `POST /api/admin/reports/{commentId}/delete-comment`. La recherche de la page des albums mis en avant est faite côté API sur `GET /api/admin/albums/search?query=...&page=...&pageSize=...` ; l’ordre complet de la sélection est enregistré sur `PUT /api/admin/featured/order`.
 
 ## Tests
 

@@ -28,6 +28,13 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<long?>("AppleCollectionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("AppleStoreUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
                     b.Property<Guid>("ArtistId")
                         .HasColumnType("uniqueidentifier");
 
@@ -58,6 +65,10 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(200)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AppleCollectionId")
+                        .IsUnique()
+                        .HasFilter("[AppleCollectionId] IS NOT NULL");
 
                     b.HasIndex("GenreId");
 
@@ -444,6 +455,9 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -459,6 +473,54 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                     b.HasIndex("UserId", "CreatedAt");
 
                     b.ToTable("Comments");
+                });
+
+            modelBuilder.Entity("Albumotheque.Core.Entities.CommentReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CommentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("ReporterUserId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ReviewedBy")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CommentId", "ReporterUserId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("CommentReports");
                 });
 
             modelBuilder.Entity("Albumotheque.Core.Entities.Favorite", b =>
@@ -670,6 +732,17 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                     b.Navigation("Album");
                 });
 
+            modelBuilder.Entity("Albumotheque.Core.Entities.CommentReport", b =>
+                {
+                    b.HasOne("Albumotheque.Core.Entities.Comment", "Comment")
+                        .WithMany("Reports")
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Comment");
+                });
+
             modelBuilder.Entity("Albumotheque.Core.Entities.Favorite", b =>
                 {
                     b.HasOne("Albumotheque.Core.Entities.Album", "Album")
@@ -719,6 +792,11 @@ namespace Albumotheque.Infrastructure.Data.Migrations
             modelBuilder.Entity("Albumotheque.Core.Entities.Artist", b =>
                 {
                     b.Navigation("Albums");
+                });
+
+            modelBuilder.Entity("Albumotheque.Core.Entities.Comment", b =>
+                {
+                    b.Navigation("Reports");
                 });
 
             modelBuilder.Entity("Albumotheque.Core.Entities.Genre", b =>

@@ -16,6 +16,7 @@ var runtimeOptions = await configurationClient.GetFromJsonAsync<AuthRuntimeOptio
 
 builder.Services.AddAuthorizationCore();
 builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<AdminReportCountState>();
 builder.Services.AddOidcAuthentication(options =>
 {
     options.ProviderOptions.Authority = runtimeOptions.Authority;

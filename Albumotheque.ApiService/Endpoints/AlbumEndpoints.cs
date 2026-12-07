@@ -202,8 +202,9 @@ public static class AlbumEndpoints
                     : candidate.Ratings.Average(rating => (double)rating.Value),
                 candidate.Ratings.Count,
                 candidate.Favorites.Count,
-                candidate.Comments.Count,
+                candidate.Comments.Count(comment => !comment.IsDeleted),
                 candidate.FeaturedAlbum != null,
+                candidate.AppleStoreUrl,
                 candidate.Tracks
                     .OrderBy(track => track.DiscNumber)
                     .ThenBy(track => track.Position)
@@ -242,8 +243,9 @@ public static class AlbumEndpoints
                 .ThenByDescending(album => album.Ratings.Count)
                 .ThenBy(album => album.Title),
             "popular" => albums
-                .OrderByDescending(album =>
-                    album.Ratings.Count + album.Favorites.Count + album.Comments.Count)
+            .OrderByDescending(album =>
+                album.Ratings.Count + album.Favorites.Count
+                + album.Comments.Count(comment => !comment.IsDeleted))
                 .ThenByDescending(album =>
                     album.Ratings.Average(rating => (double?)rating.Value) ?? 0d)
                 .ThenBy(album => album.Title),

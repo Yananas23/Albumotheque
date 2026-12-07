@@ -18,5 +18,5 @@ internal static class AlbumSummaryProjection
                 : album.Ratings.Average(rating => (double)rating.Value),
             album.Ratings.Count,
             album.Favorites.Count,
-            album.Comments.Count));
+            album.Comments.Count(comment => !comment.IsDeleted)));
 }

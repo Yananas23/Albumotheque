@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@using Albumotheque.Web.Client.Components
 @inject NavigationManager Navigation
 
 <div class="app-shell">
@@ -25,6 +26,11 @@
             </div>
         </div>
     </header>
+    <AuthorizeView Roles="Admin">
+        <Authorized>
+            <AdminNavigation />
+        </Authorized>
+    </AuthorizeView>
     <main class="page-container">
         @Body
     </main>

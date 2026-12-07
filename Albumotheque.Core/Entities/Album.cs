@@ -10,6 +10,8 @@ public sealed class Album
     public required string CoverUrl { get; set; }
     public string? Description { get; set; }
     public Guid? MusicBrainzId { get; set; }
+    public long? AppleCollectionId { get; set; }
+    public string? AppleStoreUrl { get; set; }
     public Guid GenreId { get; set; }
     public Genre Genre { get; set; } = null!;
     public DateTimeOffset CreatedAt { get; set; }

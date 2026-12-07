@@ -13,6 +13,7 @@ public sealed class AlbumothequeDbContext(DbContextOptions<AlbumothequeDbContext
     public DbSet<Favorite> Favorites => Set<Favorite>();
     public DbSet<Rating> Ratings => Set<Rating>();
     public DbSet<Comment> Comments => Set<Comment>();
+    public DbSet<CommentReport> CommentReports => Set<CommentReport>();
     public DbSet<AlbumSuggestion> AlbumSuggestions => Set<AlbumSuggestion>();
     public DbSet<FeaturedAlbum> FeaturedAlbums => Set<FeaturedAlbum>();
 
@@ -25,6 +26,7 @@ public sealed class AlbumothequeDbContext(DbContextOptions<AlbumothequeDbContext
         ConfigureFavorites(modelBuilder);
         ConfigureRatings(modelBuilder);
         ConfigureComments(modelBuilder);
+        ConfigureCommentReports(modelBuilder);
         ConfigureSuggestions(modelBuilder);
         ConfigureFeaturedAlbums(modelBuilder);
 
@@ -64,7 +66,11 @@ public sealed class AlbumothequeDbContext(DbContextOptions<AlbumothequeDbContext
             entity.Property(album => album.Title).HasMaxLength(200).IsRequired();
             entity.Property(album => album.CoverUrl).HasMaxLength(2048).IsRequired();
             entity.Property(album => album.Description).HasMaxLength(4000);
+            entity.Property(album => album.AppleStoreUrl).HasMaxLength(2048);
             entity.Property(album => album.CreatedAt).IsRequired();
+            entity.HasIndex(album => album.AppleCollectionId)
+                .IsUnique()
+                .HasFilter("[AppleCollectionId] IS NOT NULL");
             entity.HasIndex(album => album.MusicBrainzId)
                 .IsUnique()
                 .HasFilter("[MusicBrainzId] IS NOT NULL");
@@ -170,6 +176,25 @@ public sealed class AlbumothequeDbContext(DbContextOptions<AlbumothequeDbContext
             entity.ToTable(table => table.HasCheckConstraint(
                 "CK_AlbumSuggestions_Status",
                 "[Status] IN ('Pending', 'Accepted', 'Rejected')"));
+        });
+    }
+
+    private static void ConfigureCommentReports(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<CommentReport>(entity =>
+        {
+            entity.HasKey(report => report.Id);
+            entity.Property(report => report.ReporterUserId).HasMaxLength(255).IsRequired();
+            entity.Property(report => report.Reason).HasMaxLength(32).IsRequired();
+            entity.Property(report => report.Description).HasMaxLength(1000);
+            entity.Property(report => report.Status).HasConversion<string>().HasMaxLength(16);
+            entity.Property(report => report.ReviewedBy).HasMaxLength(255);
+            entity.HasIndex(report => new { report.CommentId, report.ReporterUserId }).IsUnique();
+            entity.HasIndex(report => new { report.Status, report.CreatedAt });
+            entity.HasOne(report => report.Comment)
+                .WithMany(comment => comment.Reports)
+                .HasForeignKey(report => report.CommentId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 

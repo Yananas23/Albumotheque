@@ -147,6 +147,32 @@ public sealed class AdminServiceTests
             CancellationToken.None));
     }
 
+    [Fact]
+    public async Task Admin_album_search_matches_genre_and_featured_order_can_be_rearranged()
+    {
+        await using var dbContext = await CreateDbContextAsync();
+        var service = new AdminService(dbContext);
+
+        var search = await service.SearchAlbumsAsync(
+            "Indie",
+            1,
+            10,
+            CancellationToken.None);
+        Assert.NotEmpty(search.Items);
+        Assert.All(search.Items, album => Assert.Equal("Indie pop", album.GenreName));
+
+        var initial = await service.GetFeaturedAlbumsAsync(CancellationToken.None);
+        var reversedIds = initial.Reverse().Select(album => album.AlbumId).ToArray();
+        Assert.True(await service.ReorderFeaturedAlbumsAsync(reversedIds, CancellationToken.None));
+
+        var reordered = await service.GetFeaturedAlbumsAsync(CancellationToken.None);
+        Assert.Equal(reversedIds, reordered.Select(album => album.AlbumId));
+        Assert.Equal(Enumerable.Range(1, initial.Count), reordered.Select(album => album.Position));
+        Assert.False(await service.ReorderFeaturedAlbumsAsync(
+            [reversedIds[0], reversedIds[0]],
+            CancellationToken.None));
+    }
+
     private static async Task<AlbumothequeDbContext> CreateDbContextAsync()
     {
         var options = new DbContextOptionsBuilder<AlbumothequeDbContext>()

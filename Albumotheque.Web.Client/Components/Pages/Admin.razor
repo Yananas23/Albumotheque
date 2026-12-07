@@ -39,8 +39,9 @@
                 <small>Statistique non exposée par Keycloak pour le moment</small>
             </article>
             <article class="admin-stat-card">
-                <span>Commentaires à examiner</span>
-                <strong>@statistics.CommentsToModerate</strong>
+                <span>Signalements en attente</span>
+                <strong class="admin-stat-card__urgent">@statistics.PendingReportCount</strong>
+                <small>@statistics.ProcessedReportCount traités · @statistics.DeletedCommentAfterReportCount commentaire(s) supprimé(s)</small>
             </article>
             <article class="admin-stat-card">
                 <span>Albums mis en avant</span>
@@ -53,10 +54,15 @@
         </div>
 
         <div class="admin-shortcuts">
-            <a class="admin-shortcut" href="/admin/comments">
+            <a class="admin-shortcut admin-shortcut--urgent" href="/admin/reports">
                 <span class="eyebrow">Modération</span>
-                <strong>Gérer les commentaires</strong>
-                <span>Rechercher, filtrer par album et supprimer les contenus inappropriés.</span>
+                <strong>Commentaires signalés <span class="admin-shortcut__count">@statistics.PendingReportCount</span></strong>
+                <span>Examiner les signalements envoyés par les membres.</span>
+            </a>
+            <a class="admin-shortcut" href="/admin/comments">
+                <span class="eyebrow">Catalogue</span>
+                <strong>Parcourir les commentaires</strong>
+                <span>Rechercher, filtrer par album et modérer les commentaires.</span>
             </a>
             <a class="admin-shortcut" href="/admin/featured">
                 <span class="eyebrow">Accueil</span>
@@ -68,10 +74,10 @@
                 <strong>Examiner les suggestions</strong>
                 <span>Accepter ou refuser les propositions des membres.</span>
             </a>
-            <a class="admin-shortcut" href="/admin/musicbrainz">
+            <a class="admin-shortcut" href="/admin/itunes">
                 <span class="eyebrow">Enrichissement</span>
-                <strong>Importer depuis MusicBrainz</strong>
-                <span>Rechercher une sortie, vérifier les détails et compléter le catalogue.</span>
+                <strong>Importer depuis iTunes</strong>
+                <span>Rechercher un album, vérifier ses détails et compléter le catalogue.</span>
             </a>
         </div>
     }

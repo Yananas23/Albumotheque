@@ -35,6 +35,24 @@ public static class CommentEndpoints
             .Produces<IReadOnlyList<ProfileCommentDto>>()
             .Produces(StatusCodes.Status401Unauthorized);
 
+        endpoints.MapGet("/api/profile/reports", GetProfileReports)
+            .WithName("GetProfileCommentReports")
+            .WithSummary("Get comment reports submitted by the current user")
+            .RequireAuthorization()
+            .Produces<IReadOnlyList<ProfileCommentReportDto>>()
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        endpoints.MapPost("/api/comments/{commentId:guid}/reports", CreateReport)
+            .WithName("CreateCommentReport")
+            .WithSummary("Report another user's comment")
+            .RequireAuthorization()
+            .Produces<ProfileCommentReportDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         var comments = endpoints.MapGroup("/api/comments/{commentId:guid}")
             .WithTags("Comments")
             .RequireAuthorization();
@@ -112,6 +130,73 @@ public static class CommentEndpoints
 
         var comments = await commentService.GetProfileCommentsAsync(userId, cancellationToken);
         return TypedResults.Ok(comments);
+    }
+
+    private static async Task<IResult> GetProfileReports(
+        ClaimsPrincipal user,
+        ICommentReportService reportService,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId(user);
+        if (userId is null)
+        {
+            return TypedResults.Forbid();
+        }
+
+        return TypedResults.Ok(await reportService.GetProfileReportsAsync(userId, cancellationToken));
+    }
+
+    private static async Task<IResult> CreateReport(
+        Guid commentId,
+        ClaimsPrincipal user,
+        CreateCommentReportRequest request,
+        ICommentReportService reportService,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId(user);
+        if (userId is null)
+        {
+            return TypedResults.Forbid();
+        }
+
+        if (!CommentReportReasons.IsValid(request.Reason))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                [nameof(request.Reason)] = ["Choisissez un motif de signalement valide."]
+            });
+        }
+
+        if (request.Description?.Length > 1000)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                [nameof(request.Description)] = ["Les précisions ne peuvent pas dépasser 1000 caractères."]
+            });
+        }
+
+        var result = await reportService.CreateAsync(
+            commentId,
+            userId,
+            request.Reason,
+            request.Description,
+            cancellationToken);
+        return result.Status switch
+        {
+            CreateCommentReportStatus.CommentNotFound => TypedResults.NotFound(),
+            CreateCommentReportStatus.OwnComment => TypedResults.Forbid(),
+            CreateCommentReportStatus.AlreadyReported => TypedResults.Conflict(
+                new Microsoft.AspNetCore.Mvc.ProblemDetails
+                {
+                    Title = "Commentaire déjà signalé",
+                    Detail = "Vous avez déjà signalé ce commentaire.",
+                    Status = StatusCodes.Status409Conflict
+                }),
+            CreateCommentReportStatus.Created => TypedResults.Created(
+                "/api/profile/reports",
+                result.Report!),
+            _ => throw new InvalidOperationException("Unknown comment report creation status.")
+        };
     }
 
     private static async Task<IResult> UpdateComment(

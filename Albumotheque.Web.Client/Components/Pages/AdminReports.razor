@@ -1,0 +1,211 @@
+@page "/admin/reports"
+@attribute [Authorize(Roles = "Admin")]
+@using System.Net
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Albumotheque.Web.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inject HttpClient ApiClient
+@inject AdminReportCountState ReportCountState
+@inject ILogger<AdminReports> Logger
+@inject IJSRuntime JS
+
+<PageTitle>Commentaires signalés — Albumothèque</PageTitle>
+
+<section class="admin-page">
+    <a class="back-link" href="/admin">← Tableau de bord</a>
+    <header class="admin-heading">
+        <p class="eyebrow">Modération communautaire</p>
+        <h1>Commentaires signalés</h1>
+        <p>Cette file ne contient que les commentaires ayant reçu au moins un signalement en attente.</p>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+    }
+
+    @if (isLoading)
+    {
+        <p class="catalog-state" role="status">Chargement des signalements…</p>
+    }
+    else if (result is null || result.Items.Count == 0)
+    {
+        <p class="profile-empty">Aucun signalement en attente. La file de modération est à jour.</p>
+    }
+    else
+    {
+        <div class="comment-report-queue">
+            @foreach (var item in result.Items)
+            {
+                <article class="comment-report-card">
+                    <header class="comment-report-card__heading">
+                        <div>
+                            <strong>@item.AuthorName</strong>
+                            <a href="@($"/albums/{item.AlbumId}")">@item.AlbumTitle — @item.ArtistName</a>
+                        </div>
+                        <span class="status-badge status-badge--pending">
+                            @item.ReportCount signalement(s)
+                        </span>
+                    </header>
+                    <time datetime="@item.CommentCreatedAt.ToString("O")">
+                        Commentaire du @item.CommentCreatedAt.ToLocalTime().ToString("dd/MM/yyyy à HH:mm")
+                    </time>
+                    <p class="comment-report-card__content">@item.Content</p>
+                    <div class="comment-report-card__reasons">
+                        <h2>Motifs communiqués</h2>
+                        @foreach (var report in item.Reports)
+                        {
+                            <div class="comment-report-reason">
+                                <strong>@GetReasonLabel(report.Reason)</strong>
+                                @if (!string.IsNullOrWhiteSpace(report.Description))
+                                {
+                                    <p>@report.Description</p>
+                                }
+                                <time datetime="@report.CreatedAt.ToString("O")">
+                                    Signalé le @report.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy à HH:mm")
+                                </time>
+                            </div>
+                        }
+                    </div>
+                    <div class="comment-report-card__actions">
+                        <button class="button button--secondary"
+                                type="button"
+                                disabled="@isProcessing"
+                                @onclick="() => DismissAsync(item)">
+                            Conserver le commentaire
+                        </button>
+                        <button class="button button--danger"
+                                type="button"
+                                disabled="@isProcessing"
+                                @onclick="() => DeleteCommentAsync(item)">
+                            Supprimer le commentaire
+                        </button>
+                    </div>
+                </article>
+            }
+        </div>
+        <div class="admin-pagination">
+            <span>Page @result.Page sur @Math.Max(result.TotalPages, 1) · @result.TotalCount commentaire(s) signalé(s)</span>
+            <div>
+                <button class="button button--secondary"
+                        type="button"
+                        disabled="@(result.Page <= 1 || isLoading)"
+                        @onclick="() => LoadAsync(result.Page - 1)">
+                    Précédent
+                </button>
+                <button class="button button--secondary"
+                        type="button"
+                        disabled="@(result.Page >= result.TotalPages || isLoading)"
+                        @onclick="() => LoadAsync(result.Page + 1)">
+                    Suivant
+                </button>
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private PagedResultDto<CommentReportQueueItemDto>? result;
+    private bool isLoading = true;
+    private bool isProcessing;
+    private string? errorMessage;
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private async Task LoadAsync(int page)
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            result = await ApiClient.GetFromJsonAsync<PagedResultDto<CommentReportQueueItemDto>>(
+                $"api/admin/reports?page={page}&pageSize=25")
+                ?? throw new JsonException("The pending report queue was empty.");
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load pending comment reports.");
+            errorMessage = "Impossible de charger la file des signalements.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The pending report response was invalid.");
+            errorMessage = "La réponse des signalements est invalide.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private Task DismissAsync(CommentReportQueueItemDto item) =>
+        ReviewAsync(item, deleteComment: false);
+
+    private async Task DeleteCommentAsync(CommentReportQueueItemDto item)
+    {
+        if (!await JS.InvokeAsync<bool>(
+                "confirm",
+                $"Supprimer le commentaire de {item.AuthorName} sur « {item.AlbumTitle} » ? Les signalements seront conservés dans l’historique."))
+        {
+            return;
+        }
+
+        await ReviewAsync(item, deleteComment: true);
+    }
+
+    private async Task ReviewAsync(CommentReportQueueItemDto item, bool deleteComment)
+    {
+        isProcessing = true;
+        errorMessage = null;
+        try
+        {
+            var action = deleteComment ? "delete-comment" : "dismiss";
+            using var response = await ApiClient.PostAsync(
+                $"api/admin/reports/{item.CommentId}/{action}",
+                content: null);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                await LoadAsync(result?.Page ?? 1);
+                errorMessage = "Ces signalements ont déjà été traités. La file a été actualisée.";
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            await LoadAsync(result?.Page ?? 1);
+            ReportCountState.NotifyChanged();
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(
+                exception,
+                "Could not process reports for comment {CommentId}.",
+                item.CommentId);
+            errorMessage = "Impossible de traiter ces signalements.";
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private static string GetReasonLabel(string reason) => reason switch
+    {
+        "InappropriateContent" => "Contenu inapproprié",
+        "Harassment" => "Insultes ou harcèlement",
+        "Spam" => "Spam ou publicité",
+        "Discrimination" => "Propos discriminatoires",
+        "Other" => "Autre",
+        _ => "Motif non reconnu"
+    };
+}

@@ -70,6 +70,21 @@ GET {{apiBaseUrl}}/api/profile/comments
 Authorization: Bearer {{accessToken}}
 Accept: application/json
 
+### List current user's comment reports
+GET {{apiBaseUrl}}/api/profile/reports
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Report another user's comment
+POST {{apiBaseUrl}}/api/comments/{{commentId}}/reports
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "reason": "Spam",
+  "description": "Repeated advertising."
+}
+
 ### Get authenticated profile identity
 GET {{apiBaseUrl}}/api/profile
 Authorization: Bearer {{accessToken}}
@@ -132,12 +147,80 @@ GET {{apiBaseUrl}}/api/admin/featured
 Authorization: Bearer {{accessToken}}
 Accept: application/json
 
+### Search albums for featured selection (Admin role required)
+GET {{apiBaseUrl}}/api/admin/albums/search?query=aurore&page=1&pageSize=12
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
 ### Feature an album (Admin role required; maximum five)
 POST {{apiBaseUrl}}/api/admin/featured/{{albumId}}
 Authorization: Bearer {{accessToken}}
 
 ### Remove a featured album (Admin role required)
 DELETE {{apiBaseUrl}}/api/admin/featured/{{albumId}}
+Authorization: Bearer {{accessToken}}
+
+### Reorder all featured albums (Admin role required; use the complete current selection)
+PUT {{apiBaseUrl}}/api/admin/featured/order
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "albumIds": [
+    "30000000-0000-0000-0000-000000000001",
+    "30000000-0000-0000-0000-000000000002",
+    "30000000-0000-0000-0000-000000000003"
+  ]
+}
+
+### Search iTunes albums (Admin role required)
+GET {{apiBaseUrl}}/api/admin/itunes/search?title=Daft%20Punk
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Search iTunes by artist only (Admin role required)
+GET {{apiBaseUrl}}/api/admin/itunes/search?artist=Daft%20Punk
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Get iTunes album details and tracks (Admin role required)
+@collectionId = 123456789
+GET {{apiBaseUrl}}/api/admin/itunes/albums/{{collectionId}}
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Import iTunes album (Admin role required)
+POST {{apiBaseUrl}}/api/admin/itunes/import
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "collectionId": {{collectionId}},
+  "title": "Éclats",
+  "artistName": "Aurore",
+  "releaseDate": "2022-04-15",
+  "genreName": "Indie",
+  "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music/cover100x100bb.jpg",
+  "appleStoreUrl": "https://music.apple.com/fr/album/eclats/123456789",
+  "description": "Description éditoriale facultative."
+}
+
+### Get the pending report queue (Admin role required)
+GET {{apiBaseUrl}}/api/admin/reports?page=1&pageSize=25
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Get pending reports for one comment (Admin role required)
+GET {{apiBaseUrl}}/api/admin/reports/{{commentId}}
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Keep comment and dismiss pending reports (Admin role required)
+POST {{apiBaseUrl}}/api/admin/reports/{{commentId}}/dismiss
+Authorization: Bearer {{accessToken}}
+
+### Delete reported comment and preserve report history (Admin role required)
+POST {{apiBaseUrl}}/api/admin/reports/{{commentId}}/delete-comment
 Authorization: Bearer {{accessToken}}
 
 ### List pending suggestions (Admin role required)
@@ -157,6 +240,21 @@ Content-Type: application/json
 
 {
   "reason": "Cet album est déjà présent dans le catalogue."
+}
+
+### Import an iTunes album and accept a pending suggestion (Admin role required)
+POST {{apiBaseUrl}}/api/admin/itunes/suggestions/{{suggestionId}}/import
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "collectionId": {{collectionId}},
+  "title": "Éclats",
+  "artistName": "Aurore",
+  "releaseDate": "2022-04-15",
+  "genreName": "Indie",
+  "coverUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music/cover100x100bb.jpg",
+  "appleStoreUrl": "https://music.apple.com/fr/album/eclats/123456789"
 }
 
 ### Non-existent album (expected 404)

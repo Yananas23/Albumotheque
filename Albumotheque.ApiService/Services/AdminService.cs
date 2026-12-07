@@ -19,7 +19,10 @@ public interface IAdminService
         int pageSize,
         CancellationToken cancellationToken);
 
-    Task<bool> DeleteCommentAsync(Guid commentId, CancellationToken cancellationToken);
+    Task<bool> DeleteCommentAsync(
+        Guid commentId,
+        string adminUserId,
+        CancellationToken cancellationToken);
 
     Task<IReadOnlyList<FeaturedAlbumAdminDto>> GetFeaturedAlbumsAsync(
         CancellationToken cancellationToken);
@@ -29,6 +32,16 @@ public interface IAdminService
         CancellationToken cancellationToken);
 
     Task<bool> RemoveFeaturedAlbumAsync(Guid albumId, CancellationToken cancellationToken);
+
+    Task<PagedResultDto<AdminAlbumSearchDto>> SearchAlbumsAsync(
+        string query,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    Task<bool> ReorderFeaturedAlbumsAsync(
+        IReadOnlyList<Guid> albumIds,
+        CancellationToken cancellationToken);
 
     Task<IReadOnlyList<AdminAlbumSuggestionDto>> GetSuggestionsAsync(
         AlbumSuggestionStatus? status,
@@ -68,10 +81,20 @@ public sealed class AdminService(AlbumothequeDbContext dbContext) : IAdminServic
     public async Task<AdminStatisticsDto> GetStatisticsAsync(CancellationToken cancellationToken)
     {
         var albumCount = await dbContext.Albums.CountAsync(cancellationToken);
-        var commentCount = await dbContext.Comments.CountAsync(cancellationToken);
+        var commentCount = await dbContext.Comments
+            .CountAsync(comment => !comment.IsDeleted, cancellationToken);
         var featuredCount = await dbContext.FeaturedAlbums.CountAsync(cancellationToken);
         var pendingSuggestionCount = await dbContext.AlbumSuggestions
             .CountAsync(suggestion => suggestion.Status == AlbumSuggestionStatus.Pending, cancellationToken);
+        var pendingReportCount = await dbContext.CommentReports
+            .CountAsync(report => report.Status == CommentReportStatus.Pending, cancellationToken);
+        var processedReportCount = await dbContext.CommentReports
+            .CountAsync(report => report.Status != CommentReportStatus.Pending, cancellationToken);
+        var deletedCommentAfterReportCount = await dbContext.CommentReports
+            .Where(report => report.Status == CommentReportStatus.ActionTaken)
+            .Select(report => report.CommentId)
+            .Distinct()
+            .CountAsync(cancellationToken);
 
         return new AdminStatisticsDto(
             albumCount,
@@ -79,7 +102,10 @@ public sealed class AdminService(AlbumothequeDbContext dbContext) : IAdminServic
             commentCount,
             CommentsToModerate: commentCount,
             featuredCount,
-            pendingSuggestionCount);
+            pendingSuggestionCount,
+            pendingReportCount,
+            processedReportCount,
+            deletedCommentAfterReportCount);
     }
 
     public async Task<PagedResultDto<AdminCommentDto>> GetCommentsAsync(
@@ -89,7 +115,8 @@ public sealed class AdminService(AlbumothequeDbContext dbContext) : IAdminServic
         int pageSize,
         CancellationToken cancellationToken)
     {
-        var comments = dbContext.Comments.AsNoTracking();
+        var comments = dbContext.Comments.AsNoTracking()
+            .Where(comment => !comment.IsDeleted);
         if (albumId is Guid selectedAlbumId)
         {
             comments = comments.Where(comment => comment.AlbumId == selectedAlbumId);
@@ -130,16 +157,31 @@ public sealed class AdminService(AlbumothequeDbContext dbContext) : IAdminServic
 
     public async Task<bool> DeleteCommentAsync(
         Guid commentId,
+        string adminUserId,
         CancellationToken cancellationToken)
     {
         var comment = await dbContext.Comments
-            .SingleOrDefaultAsync(candidate => candidate.Id == commentId, cancellationToken);
+            .SingleOrDefaultAsync(
+                candidate => candidate.Id == commentId && !candidate.IsDeleted,
+                cancellationToken);
         if (comment is null)
         {
             return false;
         }
 
-        dbContext.Comments.Remove(comment);
+        comment.IsDeleted = true;
+        var now = DateTimeOffset.UtcNow;
+        var pendingReports = await dbContext.CommentReports
+            .Where(report => report.CommentId == commentId
+                && report.Status == CommentReportStatus.Pending)
+            .ToListAsync(cancellationToken);
+        foreach (var report in pendingReports)
+        {
+            report.Status = CommentReportStatus.ActionTaken;
+            report.ReviewedAt = now;
+            report.ReviewedBy = adminUserId;
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -244,6 +286,85 @@ public sealed class AdminService(AlbumothequeDbContext dbContext) : IAdminServic
 
         dbContext.FeaturedAlbums.Remove(featured);
         await dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<PagedResultDto<AdminAlbumSearchDto>> SearchAlbumsAsync(
+        string query,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var searchTerm = query.Trim();
+        var albums = dbContext.Albums
+            .AsNoTracking()
+            .Where(album => album.Title.Contains(searchTerm)
+                || album.Artist.Name.Contains(searchTerm)
+                || album.Genre.Name.Contains(searchTerm));
+        var totalCount = await albums.CountAsync(cancellationToken);
+        var items = await albums
+            .OrderBy(album => album.Title)
+            .ThenBy(album => album.Artist.Name)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(album => new AdminAlbumSearchDto(
+                album.Id,
+                album.Title,
+                album.Artist.Name,
+                album.ReleaseDate,
+                album.Genre.Name,
+                album.CoverUrl,
+                album.FeaturedAlbum != null))
+            .ToListAsync(cancellationToken);
+        return new PagedResultDto<AdminAlbumSearchDto>(
+            items,
+            page,
+            pageSize,
+            totalCount,
+            (int)Math.Ceiling(totalCount / (double)pageSize));
+    }
+
+    public async Task<bool> ReorderFeaturedAlbumsAsync(
+        IReadOnlyList<Guid> albumIds,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await BeginSerializableTransactionAsync(cancellationToken);
+        var featured = await dbContext.FeaturedAlbums
+            .OrderBy(item => item.Position)
+            .ToListAsync(cancellationToken);
+        if (albumIds.Count != featured.Count
+            || albumIds.Distinct().Count() != albumIds.Count
+            || !albumIds.ToHashSet().SetEquals(featured.Select(item => item.AlbumId)))
+        {
+            return false;
+        }
+
+        if (featured.Count == 0)
+        {
+            return true;
+        }
+
+        var temporaryOffset = featured.Count + featured.Max(item => item.Position) + 1;
+        foreach (var item in featured)
+        {
+            item.Position += temporaryOffset;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        var positions = albumIds
+            .Select((albumId, index) => (albumId, Position: index + 1))
+            .ToDictionary(item => item.albumId, item => item.Position);
+        foreach (var item in featured)
+        {
+            item.Position = positions[item.AlbumId];
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
         return true;
     }
 

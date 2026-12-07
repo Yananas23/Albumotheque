@@ -1569,3 +1569,305 @@ select {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
 }
+
+.admin-navigation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    width: min(1280px, calc(100% - 3rem));
+    margin: 0 auto;
+    padding: 0.85rem 0 0;
+}
+
+.admin-navigation a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    color: var(--color-muted);
+    font-size: 0.85rem;
+}
+
+.admin-navigation a:hover {
+    border-color: var(--color-lavender);
+    color: var(--color-text);
+}
+
+.admin-navigation__badge,
+.admin-shortcut__count {
+    display: inline-grid;
+    min-width: 1.4rem;
+    min-height: 1.4rem;
+    place-items: center;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background: var(--color-evergreen);
+    color: var(--color-text);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.admin-shortcut--urgent {
+    border-color: var(--color-evergreen);
+}
+
+.admin-shortcut__count {
+    margin-left: 0.25rem;
+}
+
+.admin-stat-card .admin-stat-card__urgent {
+    color: #d7eddd;
+}
+
+.featured-search {
+    width: min(680px, 100%);
+}
+
+.featured-admin-card__actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.featured-admin-card__actions .button {
+    min-width: 42px;
+    padding-inline: 0.7rem;
+}
+
+.admin-album-card__meta {
+    margin-bottom: 0.65rem !important;
+}
+
+.admin-album-card__body {
+    display: grid;
+    align-content: start;
+    gap: 0.35rem;
+}
+
+.comment-report-queue {
+    display: grid;
+    gap: 1rem;
+}
+
+.comment-report-card {
+    display: grid;
+    gap: 0.8rem;
+    padding: 1.15rem;
+    border: 1px solid var(--color-border);
+    border-left: 3px solid var(--color-evergreen);
+    border-radius: 12px;
+    background: var(--color-surface);
+}
+
+.comment-report-card__heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: space-between;
+    gap: 0.6rem;
+}
+
+.comment-report-card__heading > div {
+    display: grid;
+    gap: 0.25rem;
+}
+
+.comment-report-card > time,
+.comment-report-reason > time {
+    color: var(--color-muted);
+    font-size: 0.82rem;
+}
+
+.comment-report-card__content {
+    margin: 0;
+    padding: 0.85rem;
+    border-radius: 8px;
+    background: var(--color-background);
+    white-space: pre-wrap;
+}
+
+.comment-report-card__reasons {
+    display: grid;
+    gap: 0.6rem;
+}
+
+.comment-report-card__reasons h2 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.comment-report-reason {
+    display: grid;
+    gap: 0.2rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+}
+
+.comment-report-reason p {
+    margin: 0;
+    color: var(--color-muted);
+    white-space: pre-wrap;
+}
+
+.comment-report-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+}
+
+.comment-report-dialog {
+    display: grid;
+    gap: 0.8rem;
+    margin-top: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--color-lavender);
+    border-radius: 10px;
+    background: var(--color-surface-raised);
+}
+
+.comment-report-dialog h3 {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.comment-report-dialog select,
+.comment-report-dialog textarea {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 7px;
+    background: var(--color-background);
+    color: var(--color-text);
+}
+
+.album-comment__report {
+    margin-top: 0.4rem;
+}
+
+.itunes-results {
+    display: grid;
+    gap: 0.85rem;
+}
+
+.itunes-result {
+    display: grid;
+    grid-template-columns: 108px minmax(0, 1fr);
+    gap: 1rem;
+    padding: 0.9rem;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface);
+}
+
+.itunes-result > img {
+    width: 108px;
+    aspect-ratio: 1;
+    border-radius: 8px;
+    background: var(--color-background);
+    object-fit: cover;
+}
+
+.itunes-result__body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.itunes-result__body h2,
+.itunes-result__body p {
+    margin: 0;
+}
+
+.itunes-result__body h2 {
+    font-size: 1.1rem;
+}
+
+.itunes-result__body a,
+.apple-store-link {
+    color: var(--color-lavender);
+    font-size: 0.88rem;
+}
+
+.itunes-result__meta {
+    margin: 0.25rem 0 !important;
+    color: var(--color-muted);
+    font-size: 0.8rem;
+}
+
+.itunes-edit-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+}
+
+.itunes-edit-grid__wide {
+    grid-column: 1 / -1;
+}
+
+.itunes-edit-grid input,
+.itunes-edit-grid textarea {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 7px;
+    background: var(--color-background);
+    color: var(--color-text);
+}
+
+.itunes-track-preview h3 {
+    font-size: 1rem;
+}
+
+.itunes-track-preview li > span:first-child {
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+    .itunes-result__body {
+        align-items: start;
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 600px) {
+    .admin-navigation {
+        width: min(100% - 2rem, 1280px);
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 0.45rem;
+    }
+
+    .admin-navigation a {
+        flex: 0 0 auto;
+        font-size: 0.78rem;
+    }
+
+    .itunes-result {
+        grid-template-columns: 80px minmax(0, 1fr);
+    }
+
+    .itunes-result > img {
+        width: 80px;
+    }
+
+    .itunes-edit-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .itunes-edit-grid__wide {
+        grid-column: auto;
+    }
+
+    .comment-report-card__actions .button {
+        flex: 1 1 100%;
+    }
+}

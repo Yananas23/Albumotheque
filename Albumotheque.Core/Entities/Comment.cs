@@ -10,4 +10,6 @@ public sealed class Comment
     public required string Content { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    public bool IsDeleted { get; set; }
+    public ICollection<CommentReport> Reports { get; } = new List<CommentReport>();
 }

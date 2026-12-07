@@ -1,12 +1,15 @@
 @page "/admin/featured"
 @attribute [Authorize(Roles = "Admin")]
+@implements IDisposable
 @using System.Net
 @using System.Net.Http.Json
 @using System.Text.Json
 @using Albumotheque.Contracts
+@using Albumotheque.Web.Client.Services
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.WebAssembly.Authentication
 @inject HttpClient ApiClient
+@inject AdminReportCountState ReportCountState
 @inject ILogger<AdminFeatured> Logger
 @inject IJSRuntime JS
 
@@ -25,93 +28,150 @@
         <p class="notice notice--error" role="alert">@errorMessage</p>
     }
 
-    @if (isLoading)
-    {
-        <p class="catalog-state" role="status">Chargement des albums…</p>
-    }
-    else
-    {
-        <section class="admin-section">
-            <div class="profile-section__heading">
-                <h2>Sélection actuelle <span>(@featured.Count / 5)</span></h2>
-            </div>
-            @if (featured.Count == 0)
-            {
-                <p class="profile-empty">Aucun album n’est actuellement mis en avant.</p>
-            }
-            else
-            {
-                <div class="featured-admin-grid">
-                    @foreach (var album in featured.OrderBy(item => item.Position))
-                    {
-                        <article class="featured-admin-card">
-                            <span class="featured-admin-card__position">#@album.Position</span>
-                            <img src="@album.CoverUrl" alt="Pochette de @album.Title" />
-                            <div>
-                                <strong>@album.Title</strong>
-                                <p>@album.ArtistName</p>
-                            </div>
+    <section class="admin-section">
+        <div class="profile-section__heading">
+            <h2>Sélection actuelle <span>(@featured.Count / 5)</span></h2>
+        </div>
+        @if (isLoadingFeatured)
+        {
+            <p class="catalog-state" role="status">Chargement des albums mis en avant…</p>
+        }
+        else if (featured.Count == 0)
+        {
+            <p class="profile-empty">Aucun album n’est actuellement mis en avant.</p>
+        }
+        else
+        {
+            <div class="featured-admin-grid">
+                @foreach (var album in featured.OrderBy(item => item.Position))
+                {
+                    <article class="featured-admin-card">
+                        <span class="featured-admin-card__position">#@album.Position</span>
+                        <img src="@album.CoverUrl" alt="Pochette de @album.Title" />
+                        <div>
+                            <strong>@album.Title</strong>
+                            <p>@album.ArtistName</p>
+                        </div>
+                        <div class="featured-admin-card__actions">
+                            <button class="button button--secondary"
+                                    type="button"
+                                    aria-label="@($"Déplacer {album.Title} vers le haut")"
+                                    disabled="@(isSaving || album.Position == 1)"
+                                    @onclick="() => MoveFeaturedAsync(album, -1)">
+                                ↑
+                            </button>
+                            <button class="button button--secondary"
+                                    type="button"
+                                    aria-label="@($"Déplacer {album.Title} vers le bas")"
+                                    disabled="@(isSaving || album.Position == featured.Count)"
+                                    @onclick="() => MoveFeaturedAsync(album, 1)">
+                                ↓
+                            </button>
                             <button class="button button--danger"
                                     type="button"
                                     disabled="@isSaving"
                                     @onclick="() => RemoveFeaturedAsync(album)">
                                 Retirer
                             </button>
-                        </article>
-                    }
-                </div>
-            }
-        </section>
-
-        <section class="admin-section">
-            <div class="profile-section__heading">
-                <h2>Catalogue</h2>
+                        </div>
+                    </article>
+                }
             </div>
+        }
+    </section>
+
+    <section class="admin-section">
+        <div class="profile-section__heading">
+            <h2>Rechercher un album</h2>
+        </div>
+        <div class="admin-search featured-search">
+            <label for="featured-album-search">Titre, artiste ou genre</label>
+            <input id="featured-album-search"
+                   type="search"
+                   maxlength="200"
+                   autocomplete="off"
+                   placeholder="Ex. Aurore, jazz, Les saisons…"
+                   @bind="searchQuery"
+                   @bind:event="oninput"
+                   @bind:after="SearchChangedAsync" />
+        </div>
+
+        @if (isSearching)
+        {
+            <p class="catalog-state" role="status">Recherche du catalogue…</p>
+        }
+        else if (!string.IsNullOrWhiteSpace(searchQuery) && searchResult is { Items.Count: 0 })
+        {
+            <p class="profile-empty">Aucun album ne correspond à cette recherche.</p>
+        }
+        else if (searchResult is not null)
+        {
             <div class="admin-album-grid">
-                @foreach (var album in albums)
+                @foreach (var album in searchResult.Items)
                 {
-                    var isFeatured = featured.Any(item => item.AlbumId == album.Id);
                     <article class="admin-album-card">
                         <img src="@album.CoverUrl" alt="Pochette de @album.Title" />
                         <div class="admin-album-card__body">
                             <strong>@album.Title</strong>
                             <p>@album.ArtistName</p>
-                            <button class="button @(isFeatured ? "button--secondary" : "button--primary")"
+                            <p class="admin-album-card__meta">
+                                @album.ReleaseDate.ToString("yyyy") · @album.GenreName
+                            </p>
+                            @if (album.IsFeatured)
+                            {
+                                <span class="status-badge status-badge--accepted">Déjà mis en avant</span>
+                            }
+                            <button class="button @(album.IsFeatured ? "button--secondary" : "button--primary")"
                                     type="button"
-                                    disabled="@(isSaving || isFeatured || featured.Count >= 5)"
+                                    disabled="@(isSaving || album.IsFeatured || featured.Count >= 5)"
                                     @onclick="() => AddFeaturedAsync(album)">
-                                @(isFeatured ? "Déjà mis en avant" : "Mettre en avant")
+                                @(album.IsFeatured ? "Déjà sélectionné" : "Mettre en avant")
                             </button>
                         </div>
                     </article>
                 }
             </div>
-        </section>
-    }
+            <div class="admin-pagination">
+                <span>Page @searchResult.Page sur @Math.Max(searchResult.TotalPages, 1) · @searchResult.TotalCount album(s)</span>
+                <div>
+                    <button class="button button--secondary"
+                            type="button"
+                            disabled="@(searchResult.Page <= 1 || isSearching)"
+                            @onclick="() => LoadSearchAsync(searchResult.Page - 1, CancellationToken.None)">
+                        Précédent
+                    </button>
+                    <button class="button button--secondary"
+                            type="button"
+                            disabled="@(searchResult.Page >= searchResult.TotalPages || isSearching)"
+                            @onclick="() => LoadSearchAsync(searchResult.Page + 1, CancellationToken.None)">
+                        Suivant
+                    </button>
+                </div>
+            </div>
+        }
+    </section>
 </section>
 
 @code {
-    private List<AlbumSummaryDto> albums = [];
     private List<FeaturedAlbumAdminDto> featured = [];
-    private bool isLoading = true;
+    private PagedResultDto<AdminAlbumSearchDto>? searchResult;
+    private CancellationTokenSource? searchCancellation;
+    private string searchQuery = string.Empty;
+    private bool isLoadingFeatured = true;
+    private bool isSearching;
     private bool isSaving;
     private string? errorMessage;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override Task OnInitializedAsync() => LoadFeaturedAsync();
 
-    private async Task LoadAsync()
+    private async Task LoadFeaturedAsync()
     {
-        isLoading = true;
+        isLoadingFeatured = true;
         errorMessage = null;
         try
         {
-            var albumsTask = ApiClient.GetFromJsonAsync<PagedResultDto<AlbumSummaryDto>>(
-                "api/albums?page=1&pageSize=50&sortBy=date");
-            var featuredTask = ApiClient.GetFromJsonAsync<List<FeaturedAlbumAdminDto>>("api/admin/featured");
-            await Task.WhenAll(albumsTask, featuredTask);
-            albums = (await albumsTask)?.Items.ToList()
-                ?? throw new JsonException("The catalog response was empty.");
-            featured = await featuredTask
+            featured = await ApiClient.GetFromJsonAsync<List<FeaturedAlbumAdminDto>>(
+                "api/admin/featured")
                 ?? throw new JsonException("The featured album response was empty.");
         }
         catch (AccessTokenNotAvailableException exception)
@@ -125,22 +185,90 @@
         }
         catch (JsonException exception)
         {
-            Logger.LogError(exception, "Admin featured album data was invalid.");
+            Logger.LogError(exception, "Featured album response was invalid.");
             errorMessage = "La réponse des albums mis en avant est invalide.";
         }
         finally
         {
-            isLoading = false;
+            isLoadingFeatured = false;
         }
     }
 
-    private async Task AddFeaturedAsync(AlbumSummaryDto album)
+    private async Task SearchChangedAsync()
+    {
+        searchCancellation?.Cancel();
+        searchCancellation?.Dispose();
+        searchCancellation = new CancellationTokenSource();
+        var cancellationToken = searchCancellation.Token;
+        errorMessage = null;
+        if (string.IsNullOrWhiteSpace(searchQuery))
+        {
+            searchResult = null;
+            isSearching = false;
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(350), cancellationToken);
+            await LoadSearchAsync(1, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task LoadSearchAsync(int page, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(searchQuery))
+        {
+            searchResult = null;
+            return;
+        }
+
+        isSearching = true;
+        errorMessage = null;
+        try
+        {
+            var url = $"api/admin/albums/search?query={Uri.EscapeDataString(searchQuery.Trim())}"
+                + $"&page={page}&pageSize=12";
+            searchResult = await ApiClient.GetFromJsonAsync<PagedResultDto<AdminAlbumSearchDto>>(
+                url,
+                cancellationToken)
+                ?? throw new JsonException("The album search response was empty.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not search catalog albums for featured selection.");
+            errorMessage = "Impossible de rechercher dans le catalogue.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The admin album search response was invalid.");
+            errorMessage = "La réponse de recherche est invalide.";
+        }
+        finally
+        {
+            isSearching = false;
+        }
+    }
+
+    private async Task AddFeaturedAsync(AdminAlbumSearchDto album)
     {
         isSaving = true;
         errorMessage = null;
         try
         {
-            using var response = await ApiClient.PostAsync($"api/admin/featured/{album.Id}", content: null);
+            using var response = await ApiClient.PostAsync(
+                $"api/admin/featured/{album.Id}",
+                content: null);
             if (response.StatusCode == HttpStatusCode.Conflict)
             {
                 errorMessage = "La sélection est limitée à cinq albums.";
@@ -148,7 +276,7 @@
             }
 
             response.EnsureSuccessStatusCode();
-            await RefreshFeaturedAsync();
+            await RefreshDataAsync();
         }
         catch (AccessTokenNotAvailableException exception)
         {
@@ -183,7 +311,7 @@
         {
             using var response = await ApiClient.DeleteAsync($"api/admin/featured/{album.AlbumId}");
             response.EnsureSuccessStatusCode();
-            await RefreshFeaturedAsync();
+            await RefreshDataAsync();
         }
         catch (AccessTokenNotAvailableException exception)
         {
@@ -194,10 +322,44 @@
             Logger.LogError(exception, "Could not unfeature album {AlbumId}.", album.AlbumId);
             errorMessage = "Impossible de retirer cet album de la sélection.";
         }
-        catch (JsonException exception)
+        finally
         {
-            Logger.LogError(exception, "Featured album response was invalid.");
-            errorMessage = "La réponse de la sélection est invalide.";
+            isSaving = false;
+        }
+    }
+
+    private async Task MoveFeaturedAsync(FeaturedAlbumAdminDto album, int offset)
+    {
+        var ordered = featured.OrderBy(item => item.Position).ToList();
+        var currentIndex = ordered.FindIndex(item => item.AlbumId == album.AlbumId);
+        var targetIndex = currentIndex + offset;
+        if (currentIndex < 0 || targetIndex < 0 || targetIndex >= ordered.Count)
+        {
+            return;
+        }
+
+        (ordered[currentIndex], ordered[targetIndex]) = (ordered[targetIndex], ordered[currentIndex]);
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            using var response = await ApiClient.PutAsJsonAsync(
+                "api/admin/featured/order",
+                new ReorderFeaturedAlbumsRequest
+                {
+                    AlbumIds = ordered.Select(item => item.AlbumId).ToArray()
+                });
+            response.EnsureSuccessStatusCode();
+            await RefreshDataAsync();
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not reorder featured albums.");
+            errorMessage = "Impossible de modifier l’ordre des albums.";
         }
         finally
         {
@@ -205,9 +367,20 @@
         }
     }
 
-    private async Task RefreshFeaturedAsync()
+    private async Task RefreshDataAsync()
     {
-        featured = await ApiClient.GetFromJsonAsync<List<FeaturedAlbumAdminDto>>("api/admin/featured")
-            ?? throw new JsonException("The featured album response was empty.");
+        await LoadFeaturedAsync();
+        if (!string.IsNullOrWhiteSpace(searchQuery))
+        {
+            await LoadSearchAsync(searchResult?.Page ?? 1, CancellationToken.None);
+        }
+
+        ReportCountState.NotifyChanged();
+    }
+
+    public void Dispose()
+    {
+        searchCancellation?.Cancel();
+        searchCancellation?.Dispose();
     }
 }

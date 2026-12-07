@@ -48,7 +48,7 @@ public sealed class CommentService(AlbumothequeDbContext dbContext) : ICommentSe
 
         return await dbContext.Comments
             .AsNoTracking()
-            .Where(comment => comment.AlbumId == albumId)
+            .Where(comment => comment.AlbumId == albumId && !comment.IsDeleted)
             .OrderByDescending(comment => comment.CreatedAt)
             .Select(comment => new CommentDto(
                 comment.Id,
@@ -65,7 +65,7 @@ public sealed class CommentService(AlbumothequeDbContext dbContext) : ICommentSe
         CancellationToken cancellationToken) =>
         await dbContext.Comments
             .AsNoTracking()
-            .Where(comment => comment.UserId == userId)
+            .Where(comment => comment.UserId == userId && !comment.IsDeleted)
             .OrderByDescending(comment => comment.CreatedAt)
             .Select(comment => new ProfileCommentDto(
                 comment.Id,
@@ -112,7 +112,9 @@ public sealed class CommentService(AlbumothequeDbContext dbContext) : ICommentSe
         CancellationToken cancellationToken)
     {
         var comment = await dbContext.Comments.SingleOrDefaultAsync(
-            candidate => candidate.Id == commentId && candidate.UserId == userId,
+            candidate => candidate.Id == commentId
+                && candidate.UserId == userId
+                && !candidate.IsDeleted,
             cancellationToken);
         if (comment is null)
         {
@@ -134,6 +136,7 @@ public sealed class CommentService(AlbumothequeDbContext dbContext) : ICommentSe
     {
         var comment = await dbContext.Comments.SingleOrDefaultAsync(
             candidate => candidate.Id == commentId
+                && !candidate.IsDeleted
                 && (isAdmin || candidate.UserId == userId),
             cancellationToken);
         if (comment is null)
@@ -141,7 +144,7 @@ public sealed class CommentService(AlbumothequeDbContext dbContext) : ICommentSe
             return false;
         }
 
-        dbContext.Comments.Remove(comment);
+        comment.IsDeleted = true;
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
     }

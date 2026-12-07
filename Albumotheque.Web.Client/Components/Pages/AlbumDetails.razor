@@ -55,6 +55,15 @@
                 {
                     <p class="album-detail__description">@album.Description</p>
                 }
+                @if (!string.IsNullOrWhiteSpace(album.AppleStoreUrl))
+                {
+                    <a class="apple-store-link"
+                       href="@album.AppleStoreUrl"
+                       target="_blank"
+                       rel="noopener noreferrer">
+                        Écouter ou découvrir sur Apple Music
+                    </a>
+                }
                 <p class="album-detail__interest">
                     @album.FavoriteCount favori(s) · @album.CommentCount commentaire(s)
                 </p>

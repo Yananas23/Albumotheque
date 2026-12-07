@@ -1,0 +1,71 @@
+{
+  "realm": "albumotheque",
+  "enabled": true,
+  "displayName": "Albumothèque",
+  "registrationAllowed": true,
+  "browserSecurityHeaders": {
+    "contentSecurityPolicy": "frame-src 'self'; frame-ancestors 'self' http://localhost:5260 https://localhost:7210; object-src 'none';"
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "User",
+        "description": "Membre de l'Albumothèque"
+      },
+      {
+        "name": "Admin",
+        "description": "Administrateur de l'Albumothèque"
+      }
+    ]
+  },
+  "defaultRoles": [
+    "User"
+  ],
+  "clients": [
+    {
+      "clientId": "albumotheque-web",
+      "name": "Albumothèque Web",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5260/*",
+        "https://localhost:7210/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      },
+      "protocolMappers": [
+        {
+          "name": "Albumothèque API audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "albumotheque-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "albumotheque-api",
+      "name": "Albumothèque API",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    }
+  ]
+}

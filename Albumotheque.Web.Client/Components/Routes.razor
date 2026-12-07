@@ -1,0 +1,19 @@
+<Router AppAssembly="typeof(Program).Assembly"
+        NotFoundPage="typeof(Components.Pages.NotFound)">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Components.Layout.MainLayout)">
+            <NotAuthorized Context="authState">
+                @if (authState.User.Identity?.IsAuthenticated == true)
+                {
+                    <p>Vous n’avez pas les droits nécessaires pour consulter cette page.</p>
+                }
+                else
+                {
+                    <p>Connectez-vous pour accéder à cette page.</p>
+                    <a href="/authentication/login">Se connecter</a>
+                }
+            </NotAuthorized>
+        </AuthorizeRouteView>
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+</Router>

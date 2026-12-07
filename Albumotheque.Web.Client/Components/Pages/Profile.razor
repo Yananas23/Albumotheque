@@ -1,0 +1,625 @@
+@page "/profile"
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@using System.Net
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inject HttpClient ApiClient
+@inject ILogger<Profile> Logger
+@inject IJSRuntime JS
+
+<PageTitle>Mon espace — Albumothèque</PageTitle>
+
+<section class="profile-page">
+    <header class="profile-hero">
+        <div class="profile-hero__identity">
+            <p class="eyebrow">Votre bibliothèque personnelle</p>
+            <h1>Mon espace</h1>
+            @if (profile is not null)
+            {
+                <p class="profile-hero__name">@profile.UserName</p>
+                @if (!string.IsNullOrWhiteSpace(profile.Email))
+                {
+                    <p class="profile-hero__email">@profile.Email</p>
+                }
+            }
+        </div>
+        <nav class="profile-nav" aria-label="Sections du profil">
+            <a href="#favorites">Favoris <span>@favorites.Count</span></a>
+            <a href="#ratings">Mes notes <span>@ratings.Count</span></a>
+            <a href="#comments">Commentaires <span>@comments.Count</span></a>
+            <a href="#suggestions">Suggestions <span>@suggestions.Count</span></a>
+        </nav>
+    </header>
+
+    @if (isLoading)
+    {
+        <p class="catalog-state" role="status">Chargement de votre espace…</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+        <button class="button button--secondary" type="button" @onclick="LoadProfileAsync">Réessayer</button>
+    }
+    else
+    {
+        <section id="favorites" class="profile-section">
+            <div class="profile-section__heading">
+                <div>
+                    <p class="eyebrow">À retrouver</p>
+                    <h2>Mes favoris <span>(@favorites.Count)</span></h2>
+                </div>
+                <a class="profile-section__link" href="/albums">Découvrir des albums →</a>
+            </div>
+            @if (favorites.Count == 0)
+            {
+                <p class="profile-empty">Votre collection est encore vide. Explorez le catalogue et gardez vos albums préférés.</p>
+            }
+            else
+            {
+                <div class="profile-album-grid">
+                    @foreach (var album in favorites)
+                    {
+                        <article class="profile-album">
+                            <a class="profile-album__cover-link" href="@($"/albums/{album.Id}")">
+                                <img src="@album.CoverUrl" alt="Pochette de @album.Title" />
+                            </a>
+                            <div class="profile-album__body">
+                                <a class="profile-album__title" href="@($"/albums/{album.Id}")">@album.Title</a>
+                                <p>@album.ArtistName</p>
+                                <button class="text-button text-button--danger"
+                                        type="button"
+                                        disabled="@isSaving"
+                                        @onclick="() => RemoveFavoriteAsync(album)">
+                                    Retirer des favoris
+                                </button>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+
+        <section id="ratings" class="profile-section">
+            <div class="profile-section__heading">
+                <div>
+                    <p class="eyebrow">Votre écoute, votre avis</p>
+                    <h2>Mes notes <span>(@ratings.Count)</span></h2>
+                </div>
+            </div>
+            @if (ratings.Count == 0)
+            {
+                <p class="profile-empty">Vous n’avez pas encore noté d’album.</p>
+            }
+            else
+            {
+                <div class="profile-list">
+                    @foreach (var rating in ratings)
+                    {
+                        <article class="profile-list-item">
+                            <a class="profile-list-item__cover" href="@($"/albums/{rating.AlbumId}")">
+                                <img src="@rating.CoverUrl" alt="Pochette de @rating.AlbumTitle" />
+                            </a>
+                            <div class="profile-list-item__content">
+                                <a class="profile-list-item__title" href="@($"/albums/{rating.AlbumId}")">@rating.AlbumTitle</a>
+                                <p>@rating.ArtistName</p>
+                                <label class="sr-only" for="@($"rating-{rating.AlbumId}")">Votre note</label>
+                                <select id="@($"rating-{rating.AlbumId}")"
+                                        class="profile-rating-select"
+                                        value="@GetSelectedRating(rating)"
+                                        @onchange="args => SetSelectedRating(rating.AlbumId, args)">
+                                    @for (var value = 1; value <= 5; value++)
+                                    {
+                                        <option value="@value">@value étoile(s)</option>
+                                    }
+                                </select>
+                                <button class="text-button"
+                                        type="button"
+                                        disabled="@isSaving"
+                                        @onclick="() => UpdateRatingAsync(rating)">
+                                    Mettre à jour ma note
+                                </button>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+
+        <section id="comments" class="profile-section">
+            <div class="profile-section__heading">
+                <div>
+                    <p class="eyebrow">Vos conversations</p>
+                    <h2>Mes commentaires <span>(@comments.Count)</span></h2>
+                </div>
+            </div>
+            @if (comments.Count == 0)
+            {
+                <p class="profile-empty">Vous n’avez pas encore publié de commentaire.</p>
+            }
+            else
+            {
+                <div class="profile-comment-list">
+                    @foreach (var comment in comments)
+                    {
+                        <article class="profile-comment-card">
+                            <div class="profile-comment-card__heading">
+                                <a href="@($"/albums/{comment.AlbumId}")">@comment.AlbumTitle</a>
+                                <time datetime="@comment.CreatedAt.ToString("O")">
+                                    @comment.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")
+                                </time>
+                            </div>
+                            @if (editingCommentId == comment.Id)
+                            {
+                                <EditForm Model="commentEditModel" OnValidSubmit="SaveCommentAsync">
+                                    <DataAnnotationsValidator />
+                                    <div class="profile-form-field">
+                                        <label for="profile-comment-edit">Votre commentaire</label>
+                                        <InputTextArea id="profile-comment-edit"
+                                                       @bind-Value="commentEditModel.Content"
+                                                       maxlength="2000"
+                                                       rows="3" />
+                                        <ValidationMessage For="@(() => commentEditModel.Content)" />
+                                    </div>
+                                    <div class="profile-form-actions">
+                                        <button class="button button--primary" type="submit" disabled="@isSaving">
+                                            Enregistrer
+                                        </button>
+                                        <button class="button button--secondary" type="button" @onclick="CancelCommentEdit">
+                                            Annuler
+                                        </button>
+                                    </div>
+                                </EditForm>
+                            }
+                            else
+                            {
+                                <p class="profile-comment-card__content">@comment.Content</p>
+                                @if (comment.UpdatedAt > comment.CreatedAt)
+                                {
+                                    <p class="profile-comment-card__edited">Modifié le @comment.UpdatedAt.ToLocalTime().ToString("dd/MM/yyyy")</p>
+                                }
+                                <div class="profile-form-actions">
+                                    <button class="text-button" type="button" @onclick="() => BeginCommentEdit(comment)">
+                                        Modifier
+                                    </button>
+                                    <button class="text-button text-button--danger"
+                                            type="button"
+                                            disabled="@isSaving"
+                                            @onclick="() => DeleteCommentAsync(comment)">
+                                        Supprimer
+                                    </button>
+                                </div>
+                            }
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+
+        <section id="suggestions" class="profile-section">
+            <div class="profile-section__heading">
+                <div>
+                    <p class="eyebrow">Enrichir la bibliothèque</p>
+                    <h2>Mes suggestions <span>(@suggestions.Count)</span></h2>
+                </div>
+            </div>
+            <div class="suggestion-layout">
+                <div class="suggestion-form-card">
+                    <h3>Proposer un album</h3>
+                    <p class="profile-form-intro">Une équipe examinera votre proposition avant son ajout au catalogue.</p>
+                    <EditForm Model="suggestionForm" OnValidSubmit="SubmitSuggestionAsync">
+                        <DataAnnotationsValidator />
+                        <div class="profile-form-field">
+                            <label for="suggestion-title">Titre de l’album</label>
+                            <InputText id="suggestion-title" @bind-Value="suggestionForm.Title" maxlength="200" />
+                            <ValidationMessage For="@(() => suggestionForm.Title)" />
+                        </div>
+                        <div class="profile-form-field">
+                            <label for="suggestion-artist">Artiste</label>
+                            <InputText id="suggestion-artist" @bind-Value="suggestionForm.ArtistName" maxlength="160" />
+                            <ValidationMessage For="@(() => suggestionForm.ArtistName)" />
+                        </div>
+                        <div class="profile-form-row">
+                            <div class="profile-form-field">
+                                <label for="suggestion-date">Date de sortie</label>
+                                <InputDate id="suggestion-date" @bind-Value="suggestionForm.ReleaseDate" />
+                                <ValidationMessage For="@(() => suggestionForm.ReleaseDate)" />
+                            </div>
+                            <div class="profile-form-field">
+                                <label for="suggestion-genre">Genre (facultatif)</label>
+                                <InputText id="suggestion-genre" @bind-Value="suggestionForm.GenreName" maxlength="80" />
+                                <ValidationMessage For="@(() => suggestionForm.GenreName)" />
+                            </div>
+                        </div>
+                        <div class="profile-form-field">
+                            <label for="suggestion-cover">URL de la pochette</label>
+                            <InputText id="suggestion-cover"
+                                       type="url"
+                                       @bind-Value="suggestionForm.CoverUrl"
+                                       maxlength="2048"
+                                       placeholder="https://exemple.fr/pochette.jpg" />
+                            <ValidationMessage For="@(() => suggestionForm.CoverUrl)" />
+                        </div>
+                        <div class="profile-form-field">
+                            <label for="suggestion-description">Description (facultative)</label>
+                            <InputTextArea id="suggestion-description"
+                                           @bind-Value="suggestionForm.Description"
+                                           maxlength="4000"
+                                           rows="3" />
+                            <ValidationMessage For="@(() => suggestionForm.Description)" />
+                        </div>
+                        <button class="button button--primary" type="submit" disabled="@isSaving">
+                            @(isSaving ? "Envoi…" : "Envoyer la suggestion")
+                        </button>
+                    </EditForm>
+                </div>
+                <div class="suggestion-history">
+                    <h3>Historique</h3>
+                    @if (suggestions.Count == 0)
+                    {
+                        <p class="profile-empty">Vos propositions apparaîtront ici avec leur statut de traitement.</p>
+                    }
+                    else
+                    {
+                        @foreach (var suggestion in suggestions)
+                        {
+                            <article class="suggestion-item">
+                                <img src="@suggestion.CoverUrl" alt="Pochette proposée pour @suggestion.Title" />
+                                <div class="suggestion-item__body">
+                                    <h4>@suggestion.Title</h4>
+                                    <p>@suggestion.ArtistName · proposée le @suggestion.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</p>
+                                    @if (!string.IsNullOrWhiteSpace(suggestion.GenreName))
+                                    {
+                                        <p>@suggestion.GenreName</p>
+                                    }
+                                    <span class="status-badge @GetStatusClass(suggestion.Status)">@GetStatusLabel(suggestion.Status)</span>
+                                    @if (suggestion.Status == "Rejected" && !string.IsNullOrWhiteSpace(suggestion.AdminComment))
+                                    {
+                                        <p class="suggestion-item__reason"><strong>Motif :</strong> @suggestion.AdminComment</p>
+                                    }
+                                    @if (suggestion.ReviewedAt is DateTimeOffset reviewedAt)
+                                    {
+                                        <p class="suggestion-item__reviewed">Traitée le @reviewedAt.ToLocalTime().ToString("dd/MM/yyyy")</p>
+                                    }
+                                </div>
+                            </article>
+                        }
+                    }
+                </div>
+            </div>
+        </section>
+    }
+</section>
+
+@code {
+    private ProfileIdentityDto? profile;
+    private List<AlbumSummaryDto> favorites = [];
+    private List<ProfileRatingDto> ratings = [];
+    private List<ProfileCommentDto> comments = [];
+    private List<AlbumSuggestionDto> suggestions = [];
+    private readonly Dictionary<Guid, int> selectedRatings = [];
+    private readonly SuggestionFormModel suggestionForm = new();
+    private readonly CommentEditModel commentEditModel = new();
+    private Guid? editingCommentId;
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? errorMessage;
+
+    protected override Task OnInitializedAsync() => LoadProfileAsync();
+
+    private async Task LoadProfileAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            var profileTask = ApiClient.GetFromJsonAsync<ProfileIdentityDto>("api/profile");
+            var favoritesTask = ApiClient.GetFromJsonAsync<List<AlbumSummaryDto>>("api/profile/favorites");
+            var ratingsTask = ApiClient.GetFromJsonAsync<List<ProfileRatingDto>>("api/profile/ratings");
+            var commentsTask = ApiClient.GetFromJsonAsync<List<ProfileCommentDto>>("api/profile/comments");
+            var suggestionsTask = ApiClient.GetFromJsonAsync<List<AlbumSuggestionDto>>("api/profile/suggestions");
+            await Task.WhenAll(profileTask, favoritesTask, ratingsTask, commentsTask, suggestionsTask);
+
+            profile = await profileTask ?? throw new JsonException("The profile response was empty.");
+            favorites = await favoritesTask ?? throw new JsonException("The favorites response was empty.");
+            ratings = await ratingsTask ?? throw new JsonException("The ratings response was empty.");
+            comments = await commentsTask ?? throw new JsonException("The comments response was empty.");
+            suggestions = await suggestionsTask ?? throw new JsonException("The suggestions response was empty.");
+            selectedRatings.Clear();
+            foreach (var rating in ratings)
+            {
+                selectedRatings[rating.AlbumId] = rating.Value;
+            }
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load the authenticated user's profile.");
+            errorMessage = "Impossible de charger votre espace pour le moment.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The authenticated user's profile response was invalid.");
+            errorMessage = "Les données de votre espace sont invalides.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task RemoveFavoriteAsync(AlbumSummaryDto album)
+    {
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            using var response = await ApiClient.DeleteAsync($"api/favorites/{album.Id}");
+            response.EnsureSuccessStatusCode();
+            favorites.RemoveAll(favorite => favorite.Id == album.Id);
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not remove favorite album {AlbumId} from profile.", album.Id);
+            errorMessage = "Impossible de retirer cet album de vos favoris.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private int GetSelectedRating(ProfileRatingDto rating) =>
+        selectedRatings.TryGetValue(rating.AlbumId, out var value) ? value : rating.Value;
+
+    private void SetSelectedRating(Guid albumId, ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var value) && value is >= 1 and <= 5)
+        {
+            selectedRatings[albumId] = value;
+        }
+    }
+
+    private async Task UpdateRatingAsync(ProfileRatingDto rating)
+    {
+        if (!selectedRatings.TryGetValue(rating.AlbumId, out var value) || value is < 1 or > 5)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            using var response = await ApiClient.PutAsJsonAsync(
+                $"api/albums/{rating.AlbumId}/ratings",
+                new RateAlbumRequest { Value = value });
+            response.EnsureSuccessStatusCode();
+            var updated = await response.Content.ReadFromJsonAsync<RatingResponse>()
+                ?? throw new JsonException("The updated rating response was empty.");
+            var index = ratings.FindIndex(item => item.AlbumId == rating.AlbumId);
+            if (index >= 0)
+            {
+                ratings[index] = rating with { Value = updated.Value, UpdatedAt = updated.UpdatedAt };
+            }
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not update rating for album {AlbumId}.", rating.AlbumId);
+            errorMessage = "Impossible de mettre à jour cette note.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "Updated rating response for album {AlbumId} was invalid.", rating.AlbumId);
+            errorMessage = "La réponse de la note est invalide.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void BeginCommentEdit(ProfileCommentDto comment)
+    {
+        editingCommentId = comment.Id;
+        commentEditModel.Content = comment.Content;
+    }
+
+    private void CancelCommentEdit() => editingCommentId = null;
+
+    private async Task SaveCommentAsync()
+    {
+        if (editingCommentId is not Guid commentId)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            using var response = await ApiClient.PutAsJsonAsync(
+                $"api/comments/{commentId}",
+                new SaveCommentRequest { Content = commentEditModel.Content });
+            response.EnsureSuccessStatusCode();
+            var updated = await response.Content.ReadFromJsonAsync<CommentDto>()
+                ?? throw new JsonException("The updated comment response was empty.");
+            var index = comments.FindIndex(item => item.Id == commentId);
+            if (index >= 0)
+            {
+                comments[index] = comments[index] with
+                {
+                    Content = updated.Content,
+                    UpdatedAt = updated.UpdatedAt
+                };
+            }
+
+            editingCommentId = null;
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not update profile comment {CommentId}.", commentId);
+            errorMessage = "Impossible de modifier ce commentaire.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "Updated profile comment response was invalid.");
+            errorMessage = "La réponse du commentaire est invalide.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task DeleteCommentAsync(ProfileCommentDto comment)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", "Supprimer définitivement ce commentaire ?"))
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            using var response = await ApiClient.DeleteAsync($"api/comments/{comment.Id}");
+            response.EnsureSuccessStatusCode();
+            comments.RemoveAll(item => item.Id == comment.Id);
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not delete profile comment {CommentId}.", comment.Id);
+            errorMessage = "Impossible de supprimer ce commentaire.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task SubmitSuggestionAsync()
+    {
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            var request = new CreateAlbumSuggestionRequest
+            {
+                Title = suggestionForm.Title,
+                ArtistName = suggestionForm.ArtistName,
+                ReleaseDate = DateOnly.FromDateTime(suggestionForm.ReleaseDate),
+                GenreName = suggestionForm.GenreName,
+                CoverUrl = suggestionForm.CoverUrl,
+                Description = suggestionForm.Description
+            };
+            using var response = await ApiClient.PostAsJsonAsync("api/profile/suggestions", request);
+            if (response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                errorMessage = "Vérifiez les informations saisies, notamment l’URL de la pochette.";
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            var suggestion = await response.Content.ReadFromJsonAsync<AlbumSuggestionDto>()
+                ?? throw new JsonException("The created suggestion response was empty.");
+            suggestions.Insert(0, suggestion);
+            suggestionForm.Reset();
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not submit an album suggestion.");
+            errorMessage = "Impossible d’envoyer votre suggestion pour le moment.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The created album suggestion response was invalid.");
+            errorMessage = "La réponse de la suggestion est invalide.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private static string GetStatusLabel(string status) => status switch
+    {
+        "Accepted" => "Acceptée",
+        "Rejected" => "Refusée",
+        _ => "En attente"
+    };
+
+    private static string GetStatusClass(string status) => status switch
+    {
+        "Accepted" => "status-badge--accepted",
+        "Rejected" => "status-badge--rejected",
+        _ => "status-badge--pending"
+    };
+
+    private sealed class SuggestionFormModel
+    {
+        [Required(ErrorMessage = "Le titre est obligatoire.")]
+        [StringLength(200)]
+        public string Title { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Le nom de l’artiste est obligatoire.")]
+        [StringLength(160)]
+        public string ArtistName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "La date de sortie est obligatoire.")]
+        public DateTime ReleaseDate { get; set; } = DateTime.Today;
+
+        [StringLength(80)]
+        public string? GenreName { get; set; }
+
+        [Required(ErrorMessage = "L’URL de la pochette est obligatoire.")]
+        [StringLength(2048)]
+        public string CoverUrl { get; set; } = string.Empty;
+
+        [StringLength(4000)]
+        public string? Description { get; set; }
+
+        public void Reset()
+        {
+            Title = string.Empty;
+            ArtistName = string.Empty;
+            ReleaseDate = DateTime.Today;
+            GenreName = null;
+            CoverUrl = string.Empty;
+            Description = null;
+        }
+    }
+
+    private sealed class CommentEditModel
+    {
+        [Required(ErrorMessage = "Le commentaire ne peut pas être vide.")]
+        [StringLength(2000)]
+        public string Content { get; set; } = string.Empty;
+    }
+}

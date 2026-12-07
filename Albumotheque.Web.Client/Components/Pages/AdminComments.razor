@@ -1,0 +1,221 @@
+@page "/admin/comments"
+@attribute [Authorize(Roles = "Admin")]
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inject HttpClient ApiClient
+@inject ILogger<AdminComments> Logger
+@inject IJSRuntime JS
+
+<PageTitle>Modération des commentaires — Albumothèque</PageTitle>
+
+<section class="admin-page">
+    <a class="back-link" href="/admin">← Tableau de bord</a>
+    <header class="admin-heading">
+        <p class="eyebrow">Modération</p>
+        <h1>Commentaires</h1>
+        <p>Recherchez un contenu ou filtrez les commentaires par album.</p>
+    </header>
+
+    <div class="admin-filters">
+        <div class="admin-search">
+            <label for="comment-search">Recherche</label>
+            <input id="comment-search"
+                   type="search"
+                   maxlength="200"
+                   @bind="search"
+                   @bind:event="oninput"
+                   placeholder="Auteur, album ou contenu" />
+        </div>
+        <div class="admin-search">
+            <label for="comment-album">Album</label>
+            <select id="comment-album" @bind="selectedAlbum">
+                <option value="">Tous les albums</option>
+                @foreach (var album in albums)
+                {
+                    <option value="@album.Id">@album.Title — @album.ArtistName</option>
+                }
+            </select>
+        </div>
+        <button class="button button--primary" type="button" @onclick="() => LoadCommentsAsync(1)">
+            Rechercher
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+    }
+
+    @if (isLoading)
+    {
+        <p class="catalog-state" role="status">Chargement des commentaires…</p>
+    }
+    else if (result is not null && result.Items.Count == 0)
+    {
+        <p class="profile-empty">Aucun commentaire ne correspond à ces critères.</p>
+    }
+    else if (result is not null)
+    {
+        <div class="admin-comment-list">
+            @foreach (var comment in result.Items)
+            {
+                <article class="admin-comment-card">
+                    <div class="admin-comment-card__heading">
+                        <div>
+                            <strong>@comment.AuthorName</strong>
+                            <a href="@($"/albums/{comment.AlbumId}")">@comment.AlbumTitle — @comment.ArtistName</a>
+                        </div>
+                        <time datetime="@comment.CreatedAt.ToString("O")">
+                            @comment.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy à HH:mm")
+                        </time>
+                    </div>
+                    <p>@comment.Content</p>
+                    <button class="button button--danger"
+                            type="button"
+                            disabled="@isDeleting"
+                            @onclick="() => DeleteCommentAsync(comment)">
+                        Supprimer le commentaire
+                    </button>
+                </article>
+            }
+        </div>
+        <div class="admin-pagination">
+            <span>Page @result.Page sur @Math.Max(result.TotalPages, 1) · @result.TotalCount commentaire(s)</span>
+            <div>
+                <button class="button button--secondary"
+                        type="button"
+                        disabled="@(result.Page <= 1 || isLoading)"
+                        @onclick="() => LoadCommentsAsync(result.Page - 1)">
+                    Précédent
+                </button>
+                <button class="button button--secondary"
+                        type="button"
+                        disabled="@(result.Page >= result.TotalPages || isLoading)"
+                        @onclick="() => LoadCommentsAsync(result.Page + 1)">
+                    Suivant
+                </button>
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private List<AlbumSummaryDto> albums = [];
+    private PagedResultDto<AdminCommentDto>? result;
+    private string search = string.Empty;
+    private string selectedAlbum = string.Empty;
+    private bool isLoading = true;
+    private bool isDeleting;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAlbumsAsync();
+        await LoadCommentsAsync(1);
+    }
+
+    private async Task LoadAlbumsAsync()
+    {
+        try
+        {
+            var response = await ApiClient.GetFromJsonAsync<PagedResultDto<AlbumSummaryDto>>(
+                "api/albums?page=1&pageSize=50&sortBy=date");
+            albums = response?.Items.ToList()
+                ?? throw new JsonException("The album catalog response was empty.");
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load albums for comment filtering.");
+            errorMessage = "Impossible de charger la liste des albums.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "Album list for comment filtering was invalid.");
+            errorMessage = "La réponse du catalogue est invalide.";
+        }
+    }
+
+    private async Task LoadCommentsAsync(int page)
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            var query = new List<string>
+            {
+                $"page={page}",
+                "pageSize=25"
+            };
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+            }
+
+            if (Guid.TryParse(selectedAlbum, out var albumId))
+            {
+                query.Add($"albumId={albumId}");
+            }
+
+            result = await ApiClient.GetFromJsonAsync<PagedResultDto<AdminCommentDto>>(
+                $"api/admin/comments?{string.Join("&", query)}")
+                ?? throw new JsonException("The comment moderation response was empty.");
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load comments for moderation.");
+            errorMessage = "Impossible de charger les commentaires à modérer.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The comment moderation response was invalid.");
+            errorMessage = "La réponse des commentaires est invalide.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteCommentAsync(AdminCommentDto comment)
+    {
+        if (!await JS.InvokeAsync<bool>(
+                "confirm",
+                $"Supprimer le commentaire de {comment.AuthorName} sur « {comment.AlbumTitle} » ?"))
+        {
+            return;
+        }
+
+        isDeleting = true;
+        errorMessage = null;
+        try
+        {
+            using var response = await ApiClient.DeleteAsync($"api/admin/comments/{comment.Id}");
+            response.EnsureSuccessStatusCode();
+            await LoadCommentsAsync(result?.Page ?? 1);
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not delete moderated comment {CommentId}.", comment.Id);
+            errorMessage = "Impossible de supprimer ce commentaire.";
+        }
+        finally
+        {
+            isDeleting = false;
+        }
+    }
+}

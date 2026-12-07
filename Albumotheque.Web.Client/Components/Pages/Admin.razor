@@ -1,0 +1,110 @@
+@page "/admin"
+@attribute [Authorize(Roles = "Admin")]
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inject HttpClient ApiClient
+@inject ILogger<Admin> Logger
+
+<PageTitle>Administration — Albumothèque</PageTitle>
+
+<section class="admin-page">
+    <header class="admin-heading">
+        <p class="eyebrow">Espace de gestion</p>
+        <h1>Administration</h1>
+        <p>Suivez l’activité de la bibliothèque et accédez aux outils de modération.</p>
+    </header>
+
+    @if (isLoading)
+    {
+        <p class="catalog-state" role="status">Chargement du tableau de bord…</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+        <button class="button button--secondary" type="button" @onclick="LoadStatisticsAsync">Réessayer</button>
+    }
+    else if (statistics is not null)
+    {
+        <div class="admin-stat-grid">
+            <article class="admin-stat-card">
+                <span>Albums au catalogue</span>
+                <strong>@statistics.TotalAlbums</strong>
+            </article>
+            <article class="admin-stat-card">
+                <span>Utilisateurs inscrits</span>
+                <strong>@(statistics.RegisteredUsers?.ToString() ?? "—")</strong>
+                <small>Statistique non exposée par Keycloak pour le moment</small>
+            </article>
+            <article class="admin-stat-card">
+                <span>Commentaires à examiner</span>
+                <strong>@statistics.CommentsToModerate</strong>
+            </article>
+            <article class="admin-stat-card">
+                <span>Albums mis en avant</span>
+                <strong>@statistics.FeaturedAlbumCount</strong>
+            </article>
+            <article class="admin-stat-card">
+                <span>Suggestions en attente</span>
+                <strong>@statistics.PendingSuggestionCount</strong>
+            </article>
+        </div>
+
+        <div class="admin-shortcuts">
+            <a class="admin-shortcut" href="/admin/comments">
+                <span class="eyebrow">Modération</span>
+                <strong>Gérer les commentaires</strong>
+                <span>Rechercher, filtrer par album et supprimer les contenus inappropriés.</span>
+            </a>
+            <a class="admin-shortcut" href="/admin/featured">
+                <span class="eyebrow">Accueil</span>
+                <strong>Albums mis en avant</strong>
+                <span>Composer la sélection éditoriale de la page d’accueil.</span>
+            </a>
+            <a class="admin-shortcut" href="/admin/suggestions">
+                <span class="eyebrow">Contributions</span>
+                <strong>Examiner les suggestions</strong>
+                <span>Accepter ou refuser les propositions des membres.</span>
+            </a>
+        </div>
+    }
+</section>
+
+@code {
+    private AdminStatisticsDto? statistics;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override Task OnInitializedAsync() => LoadStatisticsAsync();
+
+    private async Task LoadStatisticsAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            statistics = await ApiClient.GetFromJsonAsync<AdminStatisticsDto>("api/admin/statistics")
+                ?? throw new JsonException("The admin statistics response was empty.");
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load administrator statistics.");
+            errorMessage = "Impossible de charger le tableau de bord. Vérifiez que vous disposez du rôle Admin.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The administrator statistics response was invalid.");
+            errorMessage = "La réponse du tableau de bord est invalide.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

@@ -1,0 +1,30 @@
+@inherits LayoutComponentBase
+
+<div class="app-shell">
+    <header class="site-header">
+        <div class="site-header__inner">
+            <a class="brand" href="/">Albumothèque</a>
+            <nav class="site-nav" aria-label="Navigation principale">
+                <a href="/albums">Découvrir</a>
+            </nav>
+            <div class="account-links">
+                <AuthorizeView>
+                    <Authorized Context="authState">
+                        <a href="/profile">Mon espace</a>
+                        <AuthorizeView Roles="Admin" Context="adminContext">
+                            <a href="/admin">Administration</a>
+                        </AuthorizeView>
+                        <span>@(authState.User.Identity?.Name ?? "Connecté")</span>
+                        <a href="/authentication/logout">Déconnexion</a>
+                    </Authorized>
+                    <NotAuthorized>
+                        <a href="/authentication/login">Connexion</a>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
+        </div>
+    </header>
+    <main class="page-container">
+        @Body
+    </main>
+</div>

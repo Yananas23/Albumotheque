@@ -1,0 +1,228 @@
+@page "/admin/suggestions"
+@attribute [Authorize(Roles = "Admin")]
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inject HttpClient ApiClient
+@inject ILogger<AdminSuggestions> Logger
+@inject IJSRuntime JS
+
+<PageTitle>Suggestions — Administration — Albumothèque</PageTitle>
+
+<section class="admin-page">
+    <a class="back-link" href="/admin">← Tableau de bord</a>
+    <header class="admin-heading">
+        <p class="eyebrow">Contributions des membres</p>
+        <h1>Suggestions d’albums</h1>
+        <p>Validez les propositions et enrichissez la bibliothèque.</p>
+    </header>
+
+    <div class="admin-filters admin-filters--compact">
+        <div class="admin-search">
+            <label for="suggestion-status">Statut</label>
+            <select id="suggestion-status" @bind="selectedStatus" @bind:after="() => LoadSuggestionsAsync()">
+                <option value="">Tous les statuts</option>
+                <option value="Pending">En attente</option>
+                <option value="Accepted">Acceptées</option>
+                <option value="Rejected">Refusées</option>
+            </select>
+        </div>
+        <span class="admin-result-count">@suggestions.Count proposition(s)</span>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+    }
+
+    @if (isLoading)
+    {
+        <p class="catalog-state" role="status">Chargement des suggestions…</p>
+    }
+    else if (suggestions.Count == 0)
+    {
+        <p class="profile-empty">Aucune suggestion pour ce filtre.</p>
+    }
+    else
+    {
+        <div class="admin-suggestion-list">
+            @foreach (var suggestion in suggestions)
+            {
+                <article class="admin-suggestion-card">
+                    <img src="@suggestion.CoverUrl" alt="Pochette proposée pour @suggestion.Title" />
+                    <div class="admin-suggestion-card__content">
+                        <div class="admin-suggestion-card__heading">
+                            <div>
+                                <p class="eyebrow">Proposée par @suggestion.UserId</p>
+                                <h2>@suggestion.Title</h2>
+                                <p>@suggestion.ArtistName · @suggestion.ReleaseDate.ToString("dd/MM/yyyy")</p>
+                            </div>
+                            <span class="status-badge @GetStatusClass(suggestion.Status)">@GetStatusLabel(suggestion.Status)</span>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(suggestion.GenreName))
+                        {
+                            <p class="admin-suggestion-card__genre">@suggestion.GenreName</p>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(suggestion.Description))
+                        {
+                            <p class="admin-suggestion-card__description">@suggestion.Description</p>
+                        }
+                        <p class="admin-suggestion-card__date">
+                            Soumise le @suggestion.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy à HH:mm")
+                            @if (suggestion.ReviewedAt is DateTimeOffset reviewedAt)
+                            {
+                                <span> · traitée le @reviewedAt.ToLocalTime().ToString("dd/MM/yyyy")</span>
+                            }
+                        </p>
+                        @if (suggestion.Status == "Rejected" && !string.IsNullOrWhiteSpace(suggestion.AdminComment))
+                        {
+                            <p class="admin-suggestion-card__reason"><strong>Motif enregistré :</strong> @suggestion.AdminComment</p>
+                        }
+                        @if (suggestion.Status == "Pending")
+                        {
+                            <div class="admin-suggestion-card__actions">
+                                <button class="button button--primary"
+                                        type="button"
+                                        disabled="@isSaving"
+                                        @onclick="() => AcceptSuggestionAsync(suggestion)">
+                                    Accepter
+                                </button>
+                                <button class="button button--danger"
+                                        type="button"
+                                        disabled="@isSaving"
+                                        @onclick="() => RejectSuggestionAsync(suggestion)">
+                                    Refuser
+                                </button>
+                            </div>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private List<AdminAlbumSuggestionDto> suggestions = [];
+    private string selectedStatus = "Pending";
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? errorMessage;
+
+    protected override Task OnInitializedAsync() => LoadSuggestionsAsync();
+
+    private async Task LoadSuggestionsAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            var query = string.IsNullOrWhiteSpace(selectedStatus)
+                ? string.Empty
+                : $"?status={Uri.EscapeDataString(selectedStatus)}";
+            suggestions = await ApiClient.GetFromJsonAsync<List<AdminAlbumSuggestionDto>>(
+                $"api/admin/suggestions{query}")
+                ?? throw new JsonException("The admin suggestion list was empty.");
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load suggestions for administration.");
+            errorMessage = "Impossible de charger les suggestions.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "Admin suggestion response was invalid.");
+            errorMessage = "La réponse des suggestions est invalide.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task AcceptSuggestionAsync(AdminAlbumSuggestionDto suggestion)
+    {
+        if (!await JS.InvokeAsync<bool>(
+                "confirm",
+                $"Accepter « {suggestion.Title} » de {suggestion.ArtistName} et l’ajouter au catalogue ?"))
+        {
+            return;
+        }
+
+        await ProcessSuggestionAsync(suggestion, accept: true);
+    }
+
+    private async Task RejectSuggestionAsync(AdminAlbumSuggestionDto suggestion)
+    {
+        var reason = await JS.InvokeAsync<string?>(
+            "prompt",
+            $"Motif du refus de « {suggestion.Title} » (facultatif) :");
+        if (reason is null)
+        {
+            return;
+        }
+
+        await ProcessSuggestionAsync(suggestion, accept: false, reason);
+    }
+
+    private async Task ProcessSuggestionAsync(
+        AdminAlbumSuggestionDto suggestion,
+        bool accept,
+        string? reason = null)
+    {
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            using var response = accept
+                ? await ApiClient.PostAsync(
+                    $"api/admin/suggestions/{suggestion.Id}/accept",
+                    content: null)
+                : await ApiClient.PostAsJsonAsync(
+                    $"api/admin/suggestions/{suggestion.Id}/reject",
+                    new RejectAlbumSuggestionRequest { Reason = reason });
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                await LoadSuggestionsAsync();
+                errorMessage = "Cette suggestion a déjà été traitée. La liste a été actualisée.";
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            await LoadSuggestionsAsync();
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not process album suggestion {SuggestionId}.", suggestion.Id);
+            errorMessage = "Impossible de traiter cette suggestion.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private static string GetStatusLabel(string status) => status switch
+    {
+        "Accepted" => "Acceptée",
+        "Rejected" => "Refusée",
+        _ => "En attente"
+    };
+
+    private static string GetStatusClass(string status) => status switch
+    {
+        "Accepted" => "status-badge--accepted",
+        "Rejected" => "status-badge--rejected",
+        _ => "status-badge--pending"
+    };
+}

@@ -1,0 +1,113 @@
+@page "/albums/{Id:guid}"
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Albumotheque.Web.Client.Components
+@using Albumotheque.Web.Client.Services
+@inject PublicCatalogClient CatalogClient
+@inject ILogger<AlbumDetails> Logger
+
+<PageTitle>@(album is null ? "Album — Albumothèque" : $"{album.Title} — Albumothèque")</PageTitle>
+
+<section class="album-detail-page">
+    <a class="back-link" href="/albums">← Retour au catalogue</a>
+
+    @if (isLoading)
+    {
+        <p class="catalog-state" role="status">Chargement de l’album…</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+    }
+    else if (album is null)
+    {
+        <p class="catalog-state">Cet album n’existe pas dans le catalogue.</p>
+    }
+    else
+    {
+        <article class="album-detail">
+            <img class="album-detail__cover" src="@album.CoverUrl" alt="Pochette de @album.Title" />
+            <div class="album-detail__content">
+                <p class="eyebrow">@album.GenreName</p>
+                <h1>@album.Title</h1>
+                <p class="album-detail__artist">@album.ArtistName</p>
+                <dl class="album-detail__facts">
+                    <div>
+                        <dt>Sortie</dt>
+                        <dd>@album.ReleaseDate.ToString("dd/MM/yyyy")</dd>
+                    </div>
+                    <div>
+                        <dt>Note moyenne</dt>
+                        <dd>
+                            @if (album.AverageRating is double rating)
+                            {
+                                <span class="album-detail__rating">★ @rating.ToString("0.0")</span>
+                            }
+                            else
+                            {
+                                <span>Pas encore noté</span>
+                            }
+                            <span class="rating-count">(@album.RatingCount note(s))</span>
+                        </dd>
+                    </div>
+                </dl>
+                @if (!string.IsNullOrWhiteSpace(album.Description))
+                {
+                    <p class="album-detail__description">@album.Description</p>
+                }
+                <p class="album-detail__interest">
+                    @album.FavoriteCount favori(s) · @album.CommentCount commentaire(s)
+                </p>
+                <AuthorizeView>
+                    <Authorized>
+                        <AlbumInteractionPanel AlbumId="@album.Id" OnChanged="RefreshAlbumAsync" />
+                    </Authorized>
+                    <NotAuthorized>
+                        <p class="interaction-prompt">
+                            <a href="/authentication/login">Connectez-vous</a> pour ajouter cet album à vos favoris ou le noter.
+                        </p>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
+        </article>
+        <AlbumComments AlbumId="@album.Id" OnChanged="RefreshAlbumAsync" />
+    }
+</section>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private AlbumDetailDto? album;
+    private bool isLoading;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        album = null;
+
+        await RefreshAlbumAsync();
+        isLoading = false;
+    }
+
+    private async Task RefreshAlbumAsync()
+    {
+        errorMessage = null;
+        try
+        {
+            album = await CatalogClient.GetAlbumAsync(Id);
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load album {AlbumId}.", Id);
+            errorMessage = "Impossible de charger cet album pour le moment.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "Album {AlbumId} returned invalid JSON.", Id);
+            errorMessage = "La réponse de l’album est invalide.";
+        }
+    }
+}

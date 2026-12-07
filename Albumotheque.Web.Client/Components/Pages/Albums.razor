@@ -1,0 +1,194 @@
+@page "/albums"
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Albumotheque.Web.Client.Services
+@inject PublicCatalogClient CatalogClient
+@inject ILogger<Albums> Logger
+
+<PageTitle>Découvrir les albums — Albumothèque</PageTitle>
+
+<section class="catalog-page">
+    <div class="section-heading">
+        <p class="eyebrow">Le catalogue</p>
+        <h1>À écouter, à garder, à partager.</h1>
+        <p>Parcourez la bibliothèque et trouvez votre prochaine écoute.</p>
+    </div>
+
+    <form class="catalog-filters" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
+        <label class="search-field">
+            <span>Album ou artiste</span>
+            <input type="search"
+                   placeholder="Ex. Nébuleuse"
+                   @bind="searchTerm"
+                   @bind:event="oninput" />
+        </label>
+        <label>
+            <span>Genre</span>
+            <select @bind="selectedGenreId" @bind:after="ApplyFiltersAsync">
+                <option value="">Tous les genres</option>
+                @foreach (var genre in genres)
+                {
+                    <option value="@genre.Id">@genre.Name</option>
+                }
+            </select>
+        </label>
+        <label>
+            <span>Trier par</span>
+            <select @bind="sortBy" @bind:after="ApplyFiltersAsync">
+                <option value="date">Date de sortie</option>
+                <option value="rating">Meilleures notes</option>
+                <option value="popular">Popularité</option>
+            </select>
+        </label>
+        <button class="button button--primary" type="submit">Rechercher</button>
+    </form>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(genreErrorMessage))
+    {
+        <p class="notice notice--error" role="alert">@genreErrorMessage</p>
+    }
+
+    @if (isLoading)
+    {
+        <p class="catalog-state" role="status">Chargement du catalogue…</p>
+    }
+    else if (result is not null && result.Items.Count == 0)
+    {
+        <p class="catalog-state">Aucun album ne correspond à ces critères.</p>
+    }
+    else if (result is not null)
+    {
+        <p class="catalog-count">@result.TotalCount album(s) dans la sélection</p>
+        <div class="album-grid">
+            @foreach (var album in result.Items)
+            {
+                <AlbumCard Album="album" />
+            }
+        </div>
+        <nav class="pagination" aria-label="Pagination du catalogue">
+            <button class="button button--secondary"
+                    disabled="@(isLoading || result.Page <= 1)"
+                    @onclick="PreviousPageAsync">
+                Précédent
+            </button>
+            <span>Page @result.Page sur @result.TotalPages</span>
+            <button class="button button--secondary"
+                    disabled="@(isLoading || result.Page >= result.TotalPages)"
+                    @onclick="NextPageAsync">
+                Suivant
+            </button>
+        </nav>
+    }
+</section>
+
+@code {
+    private readonly List<GenreDto> genres = [];
+    private string searchTerm = string.Empty;
+    private string selectedGenreId = string.Empty;
+    private string sortBy = "date";
+    private int page = 1;
+    private bool isLoading;
+    private string? errorMessage;
+    private string? genreErrorMessage;
+    private PagedResultDto<AlbumSummaryDto>? result;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadGenresAsync();
+        await LoadAlbumsAsync();
+    }
+
+    private async Task LoadGenresAsync()
+    {
+        try
+        {
+            var response = await CatalogClient.GetGenresAsync();
+            if (response is null)
+            {
+                Logger.LogError("The genre endpoint returned an empty response.");
+                genreErrorMessage = "Impossible de charger les genres pour le moment.";
+                return;
+            }
+
+            genres.AddRange(response);
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load catalog genres.");
+            genreErrorMessage = "Impossible de charger les genres pour le moment.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The genre endpoint returned invalid JSON.");
+            genreErrorMessage = "La réponse des genres est invalide.";
+        }
+    }
+
+    private async Task LoadAlbumsAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var genreId = Guid.TryParse(selectedGenreId, out var parsedGenreId)
+                ? parsedGenreId
+                : (Guid?)null;
+            result = await CatalogClient.GetAlbumsAsync(
+                searchTerm,
+                genreId,
+                sortBy,
+                page,
+                pageSize: 12);
+
+            if (result is null)
+            {
+                Logger.LogError("The album endpoint returned an empty response.");
+                errorMessage = "Impossible de charger les albums pour le moment.";
+            }
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load the album catalog.");
+            errorMessage = "Impossible de charger les albums pour le moment.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The album endpoint returned invalid JSON.");
+            errorMessage = "La réponse du catalogue est invalide.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        page = 1;
+        await LoadAlbumsAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (page > 1)
+        {
+            page--;
+            await LoadAlbumsAsync();
+        }
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (result is not null && page < result.TotalPages)
+        {
+            page++;
+            await LoadAlbumsAsync();
+        }
+    }
+
+}

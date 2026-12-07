@@ -1,0 +1,231 @@
+@using System.Net
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inject HttpClient ApiClient
+@inject ILogger<AlbumInteractionPanel> Logger
+
+<section class="album-interactions" aria-label="Vos interactions avec cet album">
+    @if (isLoading)
+    {
+        <p class="catalog-state" role="status">Chargement de vos interactions…</p>
+    }
+    else
+    {
+        <div class="album-interactions__actions">
+            <button class="button @(isFavorite ? "button--secondary" : "button--primary")"
+                    type="button"
+                    disabled="@isSavingFavorite"
+                    @onclick="ToggleFavoriteAsync">
+                @(isSavingFavorite
+                    ? "Mise à jour…"
+                    : isFavorite
+                        ? "Retirer des favoris"
+                        : "Ajouter aux favoris")
+            </button>
+            <div class="album-rating-control">
+                <span class="album-rating-control__label">
+                    @(currentRating.HasValue ? $"Votre note : {currentRating}/5" : "Votre note")
+                </span>
+                <div class="rating-stars" role="radiogroup" aria-label="Choisir une note sur cinq">
+                    @for (var value = 1; value <= 5; value++)
+                    {
+                        var ratingValue = value;
+                        <button class="rating-star @(ratingValue <= selectedRating ? "rating-star--selected" : null)"
+                                type="button"
+                                role="radio"
+                                aria-label="@($"{ratingValue} étoile(s)")"
+                                aria-checked="@(selectedRating == ratingValue)"
+                                disabled="@isSavingRating"
+                                @onclick="() => selectedRating = ratingValue">
+                            ★
+                        </button>
+                    }
+                </div>
+                <button class="button button--secondary"
+                        type="button"
+                        disabled="@(selectedRating is < 1 or > 5 || isSavingRating)"
+                        @onclick="SaveRatingAsync">
+                    @(isSavingRating ? "Enregistrement…" : currentRating.HasValue ? "Modifier ma note" : "Noter cet album")
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public Guid AlbumId { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private bool isFavorite;
+    private bool isLoading = true;
+    private bool isSavingFavorite;
+    private bool isSavingRating;
+    private int? currentRating;
+    private int selectedRating;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        currentRating = null;
+        selectedRating = 0;
+
+        try
+        {
+            await LoadFavoriteAsync();
+            await LoadMyRatingAsync();
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load interactions for album {AlbumId}.", AlbumId);
+            errorMessage = "Impossible de charger vos interactions pour le moment.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "Interaction data for album {AlbumId} was invalid.", AlbumId);
+            errorMessage = "La réponse de vos interactions est invalide.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadFavoriteAsync()
+    {
+        using var response = await ApiClient.GetAsync($"api/favorites/{AlbumId}");
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            isFavorite = false;
+            return;
+        }
+
+        response.EnsureSuccessStatusCode();
+        var favorite = await response.Content.ReadFromJsonAsync<FavoriteResponse>();
+        if (favorite is null)
+        {
+            throw new JsonException("The favorite response was empty.");
+        }
+
+        isFavorite = true;
+    }
+
+    private async Task LoadMyRatingAsync()
+    {
+        using var response = await ApiClient.GetAsync($"api/albums/{AlbumId}/ratings/me");
+        response.EnsureSuccessStatusCode();
+        var rating = await response.Content.ReadFromJsonAsync<MyRatingResponse>()
+            ?? throw new JsonException("The current rating response was empty.");
+
+        currentRating = rating.Value;
+        selectedRating = rating.Value ?? 0;
+    }
+
+    private async Task ToggleFavoriteAsync()
+    {
+        isSavingFavorite = true;
+        errorMessage = null;
+
+        try
+        {
+            using var response = isFavorite
+                ? await ApiClient.DeleteAsync($"api/favorites/{AlbumId}")
+                : await ApiClient.PostAsync($"api/favorites/{AlbumId}", content: null);
+            if (!response.IsSuccessStatusCode)
+            {
+                Logger.LogWarning(
+                    "Favorite update for album {AlbumId} returned {StatusCode}.",
+                    AlbumId,
+                    response.StatusCode);
+                errorMessage = "Impossible de mettre à jour vos favoris.";
+                return;
+            }
+
+            isFavorite = !isFavorite;
+            await OnChanged.InvokeAsync();
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not update favorite for album {AlbumId}.", AlbumId);
+            errorMessage = "Impossible de mettre à jour vos favoris.";
+        }
+        finally
+        {
+            isSavingFavorite = false;
+        }
+    }
+
+    private async Task SaveRatingAsync()
+    {
+        if (selectedRating is < 1 or > 5)
+        {
+            return;
+        }
+
+        isSavingRating = true;
+        errorMessage = null;
+
+        try
+        {
+            using var response = currentRating.HasValue
+                ? await ApiClient.PutAsJsonAsync(
+                    $"api/albums/{AlbumId}/ratings",
+                    new RateAlbumRequest { Value = selectedRating })
+                : await ApiClient.PostAsJsonAsync(
+                    $"api/albums/{AlbumId}/ratings",
+                    new RateAlbumRequest { Value = selectedRating });
+            if (!response.IsSuccessStatusCode)
+            {
+                Logger.LogWarning(
+                    "Rating update for album {AlbumId} returned {StatusCode}.",
+                    AlbumId,
+                    response.StatusCode);
+                errorMessage = "Impossible d’enregistrer votre note.";
+                return;
+            }
+
+            var savedRating = await response.Content.ReadFromJsonAsync<RatingResponse>()
+                ?? throw new JsonException("The saved rating response was empty.");
+            currentRating = savedRating.Value;
+            selectedRating = savedRating.Value;
+            await OnChanged.InvokeAsync();
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not save rating for album {AlbumId}.", AlbumId);
+            errorMessage = "Impossible d’enregistrer votre note.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "Rating response for album {AlbumId} was invalid.", AlbumId);
+            errorMessage = "La réponse de la note est invalide.";
+        }
+        finally
+        {
+            isSavingRating = false;
+        }
+    }
+}

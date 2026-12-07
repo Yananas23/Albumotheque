@@ -1,0 +1,164 @@
+@apiBaseUrl = https://localhost:7530
+@albumId = 30000000-0000-0000-0000-000000000001
+@accessToken = replace-with-Keycloak-access-token
+
+### Public album rating summary
+GET {{apiBaseUrl}}/api/albums/{{albumId}}/ratings
+Accept: application/json
+
+### Current user's rating
+GET {{apiBaseUrl}}/api/albums/{{albumId}}/ratings/me
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Create or replace a rating
+POST {{apiBaseUrl}}/api/albums/{{albumId}}/ratings
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "value": 4
+}
+
+### Set a rating with PUT
+PUT {{apiBaseUrl}}/api/albums/{{albumId}}/ratings
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "value": 5
+}
+
+### List current user's favorites
+GET {{apiBaseUrl}}/api/favorites
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Profile favorite list
+GET {{apiBaseUrl}}/api/profile/favorites
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Check a favorite
+GET {{apiBaseUrl}}/api/favorites/{{albumId}}
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Add a favorite
+POST {{apiBaseUrl}}/api/favorites/{{albumId}}
+Authorization: Bearer {{accessToken}}
+
+### Remove a favorite
+DELETE {{apiBaseUrl}}/api/favorites/{{albumId}}
+Authorization: Bearer {{accessToken}}
+
+### Read public comments for an album
+GET {{apiBaseUrl}}/api/albums/{{albumId}}/comments
+Accept: application/json
+
+### Post a comment
+POST {{apiBaseUrl}}/api/albums/{{albumId}}/comments
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "content": "Un très bel album, à réécouter."
+}
+
+### List current user's comments
+GET {{apiBaseUrl}}/api/profile/comments
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Get authenticated profile identity
+GET {{apiBaseUrl}}/api/profile
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### List current user's ratings
+GET {{apiBaseUrl}}/api/profile/ratings
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### List current user's album suggestions
+GET {{apiBaseUrl}}/api/profile/suggestions
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Submit an album suggestion
+POST {{apiBaseUrl}}/api/profile/suggestions
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "title": "Nuit claire",
+  "artistName": "Aurore",
+  "releaseDate": "2024-05-10",
+  "genreName": "Indie",
+  "coverUrl": "https://example.test/cover.jpg",
+  "description": "Une proposition à découvrir."
+}
+
+### Update a comment
+@commentId = replace-with-comment-id
+PUT {{apiBaseUrl}}/api/comments/{{commentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "content": "Un très bel album, à réécouter le soir."
+}
+
+### Delete own comment (admins may delete any comment)
+DELETE {{apiBaseUrl}}/api/comments/{{commentId}}
+Authorization: Bearer {{accessToken}}
+
+### Admin dashboard statistics (Admin role required)
+GET {{apiBaseUrl}}/api/admin/statistics
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Search comments for moderation (Admin role required)
+GET {{apiBaseUrl}}/api/admin/comments?search=album&page=1&pageSize=25
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Delete any comment (Admin role required)
+DELETE {{apiBaseUrl}}/api/admin/comments/{{commentId}}
+Authorization: Bearer {{accessToken}}
+
+### List featured albums (Admin role required)
+GET {{apiBaseUrl}}/api/admin/featured
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Feature an album (Admin role required; maximum five)
+POST {{apiBaseUrl}}/api/admin/featured/{{albumId}}
+Authorization: Bearer {{accessToken}}
+
+### Remove a featured album (Admin role required)
+DELETE {{apiBaseUrl}}/api/admin/featured/{{albumId}}
+Authorization: Bearer {{accessToken}}
+
+### List pending suggestions (Admin role required)
+GET {{apiBaseUrl}}/api/admin/suggestions?status=Pending
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Accept a suggestion (Admin role required)
+@suggestionId = replace-with-suggestion-id
+POST {{apiBaseUrl}}/api/admin/suggestions/{{suggestionId}}/accept
+Authorization: Bearer {{accessToken}}
+
+### Reject a suggestion (Admin role required)
+POST {{apiBaseUrl}}/api/admin/suggestions/{{suggestionId}}/reject
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "reason": "Cet album est déjà présent dans le catalogue."
+}
+
+### Non-existent album (expected 404)
+GET {{apiBaseUrl}}/api/albums/00000000-0000-0000-0000-000000000000/ratings
+Accept: application/json

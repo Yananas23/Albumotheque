@@ -1,0 +1,249 @@
+@using System.Net.Http.Json
+@using System.Security.Claims
+@using Albumotheque.Contracts
+@using Albumotheque.Web.Client.Services
+@inject PublicCatalogClient CatalogClient
+@inject HttpClient AuthenticatedHttpClient
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ILogger<AlbumComments> Logger
+@inject IJSRuntime JS
+
+<section class="album-comments" aria-labelledby="comments-heading">
+    <div class="album-comments__heading">
+        <div>
+            <p class="eyebrow">La conversation</p>
+            <h2 id="comments-heading">Commentaires <span>(@comments.Count)</span></h2>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <p class="catalog-state" role="status">Chargement des commentaires…</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+    }
+    else if (comments.Count == 0)
+    {
+        <p class="album-comments__empty">Aucun commentaire pour le moment. Lancez la conversation.</p>
+    }
+    else
+    {
+        <div class="album-comments__list">
+            @foreach (var comment in comments)
+            {
+                <article class="album-comment">
+                    <div class="album-comment__meta">
+                        <strong>@comment.AuthorName</strong>
+                        <time datetime="@comment.CreatedAt.ToString("O")">
+                            @comment.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy à HH:mm")
+                            @if (comment.UpdatedAt > comment.CreatedAt)
+                            {
+                                <span> · modifié</span>
+                            }
+                        </time>
+                    </div>
+                    @if (editingCommentId == comment.Id)
+                    {
+                        <EditForm Model="editRequest" OnValidSubmit="SaveCommentAsync">
+                            <DataAnnotationsValidator />
+                            <div class="comment-form__field">
+                                <label for="edit-comment">Votre commentaire</label>
+                                <InputTextArea id="edit-comment"
+                                               @bind-Value="editRequest.Content"
+                                               maxlength="2000"
+                                               rows="4" />
+                                <ValidationMessage For="@(() => editRequest.Content)" />
+                            </div>
+                            <div class="comment-form__actions">
+                                <button class="button button--primary" type="submit" disabled="@isSaving">
+                                    Enregistrer
+                                </button>
+                                <button class="button button--secondary" type="button" @onclick="CancelEdit">
+                                    Annuler
+                                </button>
+                            </div>
+                        </EditForm>
+                    }
+                    else
+                    {
+                        <p class="album-comment__content">@comment.Content</p>
+                        @if (CanManage(comment))
+                        {
+                            <div class="album-comment__actions">
+                                @if (comment.AuthorName == currentUserName)
+                                {
+                                    <button class="text-button" type="button" @onclick="() => BeginEdit(comment)">
+                                        Modifier
+                                    </button>
+                                }
+                                <button class="text-button text-button--danger"
+                                        type="button"
+                                        @onclick="() => DeleteCommentAsync(comment)">
+                                    Supprimer
+                                </button>
+                            </div>
+                        }
+                    }
+                </article>
+            }
+        </div>
+    }
+
+    <AuthorizeView>
+        <Authorized Context="authorizedUser">
+            <EditForm Model="newRequest" OnValidSubmit="SaveCommentAsync">
+                <DataAnnotationsValidator />
+                <div class="comment-form__field">
+                    <label for="new-comment">Votre commentaire</label>
+                    <InputTextArea id="new-comment"
+                                   @bind-Value="newRequest.Content"
+                                   maxlength="2000"
+                                   rows="4"
+                                   placeholder="Qu’est-ce qui vous a marqué dans cet album ?" />
+                    <ValidationMessage For="@(() => newRequest.Content)" />
+                </div>
+                <div class="comment-form__actions">
+                    <button class="button button--primary" type="submit" disabled="@isSaving">
+                        @(isSaving ? "Publication…" : "Publier")
+                    </button>
+                </div>
+            </EditForm>
+        </Authorized>
+        <NotAuthorized>
+            <p class="interaction-prompt">
+                <a href="/authentication/login">Connectez-vous</a> pour laisser un commentaire.
+            </p>
+        </NotAuthorized>
+    </AuthorizeView>
+</section>
+
+@code {
+    [Parameter]
+    public Guid AlbumId { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private readonly SaveCommentRequest newRequest = new() { Content = string.Empty };
+    private readonly SaveCommentRequest editRequest = new() { Content = string.Empty };
+    private List<CommentDto> comments = [];
+    private string? currentUserName;
+    private Guid? editingCommentId;
+    private bool isLoading;
+    private bool isSaving;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+            currentUserName = user.FindFirst("preferred_username")?.Value
+                ?? user.FindFirst(ClaimTypes.Name)?.Value
+                ?? user.Identity?.Name;
+
+            comments = await CatalogClient.GetCommentsAsync(AlbumId) ?? [];
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load comments for album {AlbumId}.", AlbumId);
+            errorMessage = "Impossible de charger les commentaires pour le moment.";
+        }
+        catch (System.Text.Json.JsonException exception)
+        {
+            Logger.LogError(exception, "Album {AlbumId} returned invalid comments JSON.", AlbumId);
+            errorMessage = "La réponse des commentaires est invalide.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private bool CanManage(CommentDto comment) =>
+        !string.IsNullOrWhiteSpace(currentUserName)
+        && string.Equals(comment.AuthorName, currentUserName, StringComparison.Ordinal);
+
+    private void BeginEdit(CommentDto comment)
+    {
+        editingCommentId = comment.Id;
+        editRequest.Content = comment.Content;
+    }
+
+    private void CancelEdit() => editingCommentId = null;
+
+    private async Task SaveCommentAsync()
+    {
+        errorMessage = null;
+        isSaving = true;
+        try
+        {
+            HttpResponseMessage response;
+            if (editingCommentId is Guid commentId)
+            {
+                response = await AuthenticatedHttpClient.PutAsJsonAsync(
+                    $"api/comments/{commentId}",
+                    editRequest);
+            }
+            else
+            {
+                response = await AuthenticatedHttpClient.PostAsJsonAsync(
+                    $"api/albums/{AlbumId}/comments",
+                    newRequest);
+            }
+
+            using (response)
+            {
+                response.EnsureSuccessStatusCode();
+            }
+
+            newRequest.Content = string.Empty;
+            editingCommentId = null;
+            await ReloadCommentsAsync();
+            await OnChanged.InvokeAsync();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not save comment for album {AlbumId}.", AlbumId);
+            errorMessage = "Impossible d’enregistrer le commentaire. Vérifiez votre connexion puis réessayez.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task DeleteCommentAsync(CommentDto comment)
+    {
+        var confirmed = await JS.InvokeAsync<bool>(
+            "confirm",
+            $"Supprimer le commentaire de {comment.AuthorName} ?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        try
+        {
+            using var response = await AuthenticatedHttpClient.DeleteAsync($"api/comments/{comment.Id}");
+            response.EnsureSuccessStatusCode();
+            await ReloadCommentsAsync();
+            await OnChanged.InvokeAsync();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not delete comment {CommentId}.", comment.Id);
+            errorMessage = "Impossible de supprimer ce commentaire.";
+        }
+    }
+
+    private async Task ReloadCommentsAsync()
+    {
+        comments = await CatalogClient.GetCommentsAsync(AlbumId) ?? [];
+    }
+}

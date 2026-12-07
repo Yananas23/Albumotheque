@@ -1,0 +1,30 @@
+@using Albumotheque.Contracts
+
+<article class="album-card">
+    <a class="album-card__cover" href="@($"/albums/{Album.Id}")" aria-label="@($"Découvrir {Album.Title}")">
+        <img src="@Album.CoverUrl" alt="Pochette de @Album.Title" loading="lazy" />
+    </a>
+    <div class="album-card__body">
+        <p class="album-card__genre">@Album.GenreName</p>
+        <h2><a href="@($"/albums/{Album.Id}")">@Album.Title</a></h2>
+        <p class="album-card__artist">@Album.ArtistName</p>
+        <div class="album-card__meta">
+            <span>@Album.ReleaseDate.ToString("dd/MM/yyyy")</span>
+            @if (Album.AverageRating is double rating)
+            {
+                <span class="album-card__rating" aria-label="@($"Note moyenne : {rating:0.0} sur 5")">
+                    ★ @rating.ToString("0.0") <span class="rating-count">(@Album.RatingCount)</span>
+                </span>
+            }
+            else
+            {
+                <span class="album-card__rating album-card__rating--empty">Pas encore noté</span>
+            }
+        </div>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public AlbumSummaryDto Album { get; set; } = null!;
+}

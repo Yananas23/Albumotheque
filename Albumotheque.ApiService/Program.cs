@@ -82,6 +82,7 @@ if (app.Environment.IsDevelopment())
     await using var scope = app.Services.CreateAsyncScope();
     var dbContext = scope.ServiceProvider.GetRequiredService<AlbumothequeDbContext>();
     await dbContext.Database.MigrateAsync();
+    await DemoInteractionSeedData.SeedAsync(dbContext, CancellationToken.None);
 }
 
 app.MapGet("/api/profile", (ClaimsPrincipal user) =>

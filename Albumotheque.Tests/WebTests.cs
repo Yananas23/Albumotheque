@@ -87,6 +87,17 @@ public class WebTests
             cancellationToken);
         var albumComments = await albumCommentsResponse.Content
             .ReadFromJsonAsync<List<CommentDto>>(cancellationToken);
+        var demoAlbumId = Guid.Parse("30000000-0000-0000-0000-000000000002");
+        var demoRatingsResponse = await apiClient.GetAsync(
+            $"/api/albums/{demoAlbumId}/ratings",
+            cancellationToken);
+        var demoRatingSummary = await demoRatingsResponse.Content
+            .ReadFromJsonAsync<RatingSummaryResponse>(cancellationToken);
+        var demoCommentsResponse = await apiClient.GetAsync(
+            $"/api/albums/{demoAlbumId}/comments",
+            cancellationToken);
+        var demoComments = await demoCommentsResponse.Content
+            .ReadFromJsonAsync<List<CommentDto>>(cancellationToken);
         var anonymousFavoritesResponse = await apiClient.GetAsync("/api/favorites", cancellationToken);
         var anonymousRatingResponse = await apiClient.GetAsync(
             $"/api/albums/{firstAlbumId}/ratings/me",
@@ -183,6 +194,11 @@ public class WebTests
         Assert.Null(albumRatingSummary.AverageRating);
         Assert.Equal(HttpStatusCode.OK, albumCommentsResponse.StatusCode);
         Assert.Empty(albumComments!);
+        Assert.Equal(HttpStatusCode.OK, demoRatingsResponse.StatusCode);
+        Assert.NotNull(demoRatingSummary);
+        Assert.True(demoRatingSummary.RatingCount >= 3);
+        Assert.Equal(HttpStatusCode.OK, demoCommentsResponse.StatusCode);
+        Assert.NotEmpty(demoComments!);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousFavoritesResponse.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousRatingResponse.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousFavoritePostResponse.StatusCode);

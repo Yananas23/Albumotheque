@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject NavigationManager Navigation
 
 <div class="app-shell">
     <header class="site-header">
@@ -15,7 +16,7 @@
                             <a href="/admin">Administration</a>
                         </AuthorizeView>
                         <span>@(authState.User.Identity?.Name ?? "Connecté")</span>
-                        <a href="/authentication/logout">Déconnexion</a>
+                        <a href="/authentication/logout" @onclick="BeginLogOut" @onclick:preventDefault="true">Déconnexion</a>
                     </Authorized>
                     <NotAuthorized>
                         <a href="/authentication/login">Connexion</a>
@@ -28,3 +29,7 @@
         @Body
     </main>
 </div>
+
+@code {
+    private void BeginLogOut() => Navigation.NavigateToLogout("authentication/logout");
+}

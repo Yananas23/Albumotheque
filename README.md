@@ -89,7 +89,9 @@ Aucun compte applicatif avec mot de passe fixe n'est précréé ou publié dans 
 
 Après attribution du rôle, déconnectez-vous puis reconnectez-vous afin que le nouveau rôle soit présent dans le jeton. L'espace d'administration est disponible à `/admin`.
 
-Si le realm existe déjà, les changements apportés au fichier d'import ne sont pas appliqués automatiquement. Vérifiez dans la console les URI de redirection du client `albumotheque-web` (`http://localhost:5260/*` et `https://localhost:7210/*`) ainsi que la politique CSP qui autorise ces deux origines pour `frame-ancestors`.
+Le client `albumotheque-web` doit recevoir les rôles du realm dans le jeton d'identité afin que l'interface affiche les liens réservés à l'administration. Pour un realm déjà existant, ouvrez **Clients → albumotheque-web → Client scopes → albumotheque-web-dedicated → Mappers** et ajoutez un mapper **User Realm Role** avec le nom de claim `realm_access.roles`, l'option **Add to ID token** activée et **Add to access token** désactivée. Le rôle `Admin` doit aussi être attribué au compte dans **Users → [compte] → Role mapping**. Déconnectez-vous puis reconnectez-vous après ces changements.
+
+Si le realm existe déjà, les changements apportés au fichier d'import ne sont pas appliqués automatiquement. Vérifiez également dans la console les URI de redirection du client `albumotheque-web` (`http://localhost:5260/*` et `https://localhost:7210/*`) ainsi que la politique CSP qui autorise ces deux origines pour `frame-ancestors`.
 
 ## Base de données
 

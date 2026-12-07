@@ -16,6 +16,22 @@ builder.AddServiceDefaults();
 
 // Add services to the container.
 builder.Services.AddProblemDetails();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<MusicBrainzRequestGate>();
+var musicBrainzUserAgent = builder.Configuration["MusicBrainz:UserAgent"]
+    ?? "Albumotheque/1.0 (+https://github.com/)";
+builder.Services.AddHttpClient<IMusicBrainzClient, MusicBrainzClient>(client =>
+{
+    client.BaseAddress = new Uri("https://musicbrainz.org/ws/2/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd(musicBrainzUserAgent);
+});
+builder.Services.AddHttpClient("CoverArtArchive", client =>
+{
+    client.BaseAddress = new Uri("https://coverartarchive.org/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd(musicBrainzUserAgent);
+});
 var connectionString = builder.Configuration.GetConnectionString("albumothequedb")
     ?? throw new InvalidOperationException("The 'albumothequedb' connection string is not configured.");
 builder.Services.AddDbContext<AlbumothequeDbContext>(options =>
@@ -54,6 +70,7 @@ builder.Services.AddScoped<IAlbumInteractionService, AlbumInteractionService>();
 builder.Services.AddScoped<ICommentService, CommentService>();
 builder.Services.AddScoped<IAlbumSuggestionService, AlbumSuggestionService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
+builder.Services.AddScoped<IMusicBrainzImportService, MusicBrainzImportService>();
 builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin")));
 
@@ -74,6 +91,7 @@ app.MapRatingEndpoints();
 app.MapCommentEndpoints();
 app.MapAlbumSuggestionEndpoints();
 app.MapAdminEndpoints();
+app.MapMusicBrainzEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

@@ -29,7 +29,58 @@ public sealed record AlbumDetailDto(
     int RatingCount,
     int FavoriteCount,
     int CommentCount,
-    bool IsFeatured);
+    bool IsFeatured,
+    IReadOnlyList<AlbumTrackDto> Tracks);
+
+/// <summary>A track belonging to an album.</summary>
+public sealed record AlbumTrackDto(
+    int DiscNumber,
+    int Position,
+    string Title,
+    int? DurationMilliseconds);
+
+/// <summary>A MusicBrainz release returned to an administrator.</summary>
+public sealed record MusicBrainzReleaseDto(
+    Guid MusicBrainzId,
+    Guid? ArtistMusicBrainzId,
+    string Title,
+    string ArtistName,
+    DateOnly? ReleaseDate,
+    string CoverUrl,
+    bool CoverAvailable,
+    bool AlreadyImported,
+    IReadOnlyList<AlbumTrackDto> Tracks);
+
+/// <summary>Optional corrections applied when importing a MusicBrainz release.</summary>
+public sealed record ImportMusicBrainzReleaseRequest
+{
+    [System.ComponentModel.DataAnnotations.Required]
+    public required Guid MusicBrainzId { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(200)]
+    public string? Title { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(160)]
+    public string? ArtistName { get; init; }
+
+    public DateOnly? ReleaseDate { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(80)]
+    public string? GenreName { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(2048)]
+    public string? CoverUrl { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(4000)]
+    public string? Description { get; init; }
+}
+
+/// <summary>Result of importing a MusicBrainz release.</summary>
+public sealed record MusicBrainzImportResultDto(
+    Guid AlbumId,
+    string Title,
+    string ArtistName,
+    bool AlreadyPresent);
 
 /// <summary>A music genre available for catalogue filtering.</summary>
 public sealed record GenreDto(Guid Id, string Name);

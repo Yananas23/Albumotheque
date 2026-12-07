@@ -83,6 +83,10 @@
                         @if (suggestion.Status == "Pending")
                         {
                             <div class="admin-suggestion-card__actions">
+                                <a class="button button--secondary"
+                                   href="@($"/admin/musicbrainz?suggestionId={suggestion.Id}")">
+                                    Rechercher sur MusicBrainz
+                                </a>
                                 <button class="button button--primary"
                                         type="button"
                                         disabled="@isSaving"

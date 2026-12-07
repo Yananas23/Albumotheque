@@ -26,6 +26,13 @@ public sealed class AlbumothequeModelTests
         AssertUniqueIndex<Favorite>(model, nameof(Favorite.UserId), nameof(Favorite.AlbumId));
         AssertUniqueIndex<Rating>(model, nameof(Rating.UserId), nameof(Rating.AlbumId));
         AssertUniqueIndex<FeaturedAlbum>(model, nameof(FeaturedAlbum.AlbumId));
+        AssertUniqueIndex<Artist>(model, nameof(Artist.MusicBrainzId));
+        AssertUniqueIndex<Album>(model, nameof(Album.MusicBrainzId));
+        AssertUniqueIndex<AlbumTrack>(
+            model,
+            nameof(AlbumTrack.AlbumId),
+            nameof(AlbumTrack.DiscNumber),
+            nameof(AlbumTrack.Position));
     }
 
     [Fact]

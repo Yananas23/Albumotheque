@@ -1,0 +1,401 @@
+@page "/admin/musicbrainz"
+@attribute [Authorize(Roles = "Admin")]
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Albumotheque.Contracts
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inject HttpClient ApiClient
+@inject ILogger<AdminMusicBrainz> Logger
+@inject NavigationManager Navigation
+
+<PageTitle>Importer un album — Administration — Albumothèque</PageTitle>
+
+<section class="admin-page">
+    <a class="back-link" href="/admin">← Tableau de bord</a>
+    <header class="admin-heading">
+        <p class="eyebrow">Catalogue musical</p>
+        <h1>Importer depuis MusicBrainz</h1>
+        <p>Recherchez une sortie, vérifiez ses informations et corrigez-les avant l’import.</p>
+    </header>
+
+    @if (SuggestionId.HasValue)
+    {
+        <p class="notice">
+            Cet import acceptera aussi la suggestion associée, dans la même transaction.
+        </p>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <p class="notice notice--error" role="alert">@errorMessage</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <p class="notice notice--success" role="status">@successMessage</p>
+    }
+
+    <form class="admin-filters" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <div class="admin-search">
+            <label for="musicbrainz-title">Titre de l’album</label>
+            <input id="musicbrainz-title" @bind="searchTitle" maxlength="200" required />
+        </div>
+        <div class="admin-search">
+            <label for="musicbrainz-artist">Artiste (facultatif)</label>
+            <input id="musicbrainz-artist" @bind="searchArtist" maxlength="160" />
+        </div>
+        <button class="button button--primary" type="submit" disabled="@isSearching">
+            @(isSearching ? "Recherche…" : "Rechercher")
+        </button>
+    </form>
+
+    @if (isSearching)
+    {
+        <p class="catalog-state" role="status">Recherche sur MusicBrainz…</p>
+    }
+    else if (hasSearched && releases.Count == 0)
+    {
+        <p class="profile-empty">Aucune sortie trouvée. Essayez un autre titre ou artiste.</p>
+    }
+    else if (releases.Count > 0)
+    {
+        <section class="musicbrainz-results" aria-label="Résultats MusicBrainz">
+            @foreach (var release in releases)
+            {
+                <article class="musicbrainz-result">
+                    <img src="@release.CoverUrl" alt="Pochette de @release.Title" />
+                    <div class="musicbrainz-result__body">
+                        <div>
+                            <h2>@release.Title</h2>
+                            <p>@release.ArtistName</p>
+                            <p class="musicbrainz-result__meta">
+                                @(release.ReleaseDate?.ToString("dd/MM/yyyy") ?? "Date inconnue")
+                                · MBID @release.MusicBrainzId
+                            </p>
+                        </div>
+                        @if (release.AlreadyImported)
+                        {
+                            <span class="status-badge status-badge--accepted">Déjà au catalogue</span>
+                        }
+                        <button class="button button--secondary"
+                                type="button"
+                                disabled="@isLoadingDetails"
+                                @onclick="() => SelectReleaseAsync(release)">
+                            @(selectedRelease?.MusicBrainzId == release.MusicBrainzId
+                                ? "Sélectionné"
+                                : "Vérifier et corriger")
+                        </button>
+                    </div>
+                </article>
+            }
+        </section>
+    }
+
+    @if (selectedRelease is not null)
+    {
+        <section class="admin-section musicbrainz-editor">
+            <div class="profile-section__heading">
+                <div>
+                    <p class="eyebrow">Vérification avant import</p>
+                    <h2>@selectedRelease.Title</h2>
+                </div>
+                @if (selectedRelease.AlreadyImported)
+                {
+                    <span class="status-badge status-badge--accepted">Déjà importé</span>
+                }
+            </div>
+
+            @if (isLoadingDetails)
+            {
+                <p class="catalog-state" role="status">Chargement des détails et des pistes…</p>
+            }
+            else
+            {
+                @if (!selectedRelease.CoverAvailable)
+                {
+                    <p class="admin-suggestion-card__date">
+                        Aucune pochette n’est disponible dans Cover Art Archive ; l’URL proposée peut être conservée ou modifiée.
+                    </p>
+                }
+                <div class="musicbrainz-edit-grid">
+                    <div class="admin-search">
+                        <label for="import-title">Titre</label>
+                        <input id="import-title" @bind="editTitle" maxlength="200" required />
+                    </div>
+                    <div class="admin-search">
+                        <label for="import-artist">Artiste</label>
+                        <input id="import-artist" @bind="editArtist" maxlength="160" required />
+                    </div>
+                    <div class="admin-search">
+                        <label for="import-release-date">Date de sortie</label>
+                        <InputDate id="import-release-date" @bind-Value="editReleaseDate" />
+                    </div>
+                    <div class="admin-search">
+                        <label for="import-genre">Genre</label>
+                        <input id="import-genre" @bind="editGenre" maxlength="80" placeholder="Autres" />
+                    </div>
+                    <div class="admin-search musicbrainz-edit-grid__wide">
+                        <label for="import-cover">URL de la pochette</label>
+                        <input id="import-cover" @bind="editCoverUrl" maxlength="2048" />
+                    </div>
+                    <div class="admin-search musicbrainz-edit-grid__wide">
+                        <label for="import-description">Description (facultative)</label>
+                        <textarea id="import-description" @bind="editDescription" maxlength="4000" rows="3"></textarea>
+                    </div>
+                </div>
+
+                @if (selectedRelease.Tracks.Count > 0)
+                {
+                    <div class="musicbrainz-track-preview">
+                        <h3>Pistes récupérées (@selectedRelease.Tracks.Count)</h3>
+                        <ol>
+                            @foreach (var track in selectedRelease.Tracks)
+                            {
+                                <li>
+                                    <span>@(track.DiscNumber > 1 ? $"{track.DiscNumber}." : "")@track.Position. @track.Title</span>
+                                    @if (track.DurationMilliseconds is int duration)
+                                    {
+                                        <span>@FormatDuration(duration)</span>
+                                    }
+                                </li>
+                            }
+                        </ol>
+                    </div>
+                }
+                else
+                {
+                    <p class="admin-suggestion-card__date">Aucune piste n’est disponible pour cette sortie.</p>
+                }
+
+                <div class="admin-suggestion-card__actions">
+                    <button class="button button--primary"
+                            type="button"
+                            disabled="@isImporting"
+                            @onclick="ImportAsync">
+                        @(isImporting
+                            ? "Importation…"
+                            : SuggestionId.HasValue ? "Importer et accepter la suggestion" : "Importer dans le catalogue")
+                    </button>
+                </div>
+            }
+        </section>
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "suggestionId")]
+    public Guid? SuggestionId { get; set; }
+
+    private List<MusicBrainzReleaseDto> releases = [];
+    private MusicBrainzReleaseDto? selectedRelease;
+    private string searchTitle = string.Empty;
+    private string searchArtist = string.Empty;
+    private string editTitle = string.Empty;
+    private string editArtist = string.Empty;
+    private string editGenre = string.Empty;
+    private string editCoverUrl = string.Empty;
+    private string? editDescription;
+    private DateOnly? editReleaseDate;
+    private bool isSearching;
+    private bool hasSearched;
+    private bool isLoadingDetails;
+    private bool isImporting;
+    private string? errorMessage;
+    private string? successMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (SuggestionId is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var suggestions = await ApiClient.GetFromJsonAsync<List<AdminAlbumSuggestionDto>>(
+                "api/admin/suggestions?status=Pending");
+            var suggestion = suggestions?.SingleOrDefault(item => item.Id == SuggestionId);
+            if (suggestion is null)
+            {
+                errorMessage = "La suggestion est introuvable ou a déjà été traitée.";
+                return;
+            }
+
+            searchTitle = suggestion.Title;
+            searchArtist = suggestion.ArtistName;
+            editGenre = suggestion.GenreName ?? string.Empty;
+            editCoverUrl = suggestion.CoverUrl;
+            editDescription = suggestion.Description;
+            editReleaseDate = suggestion.ReleaseDate;
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load suggestion {SuggestionId}.", SuggestionId);
+            errorMessage = "Impossible de charger la suggestion associée.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The suggestion response was invalid.");
+            errorMessage = "La réponse de la suggestion est invalide.";
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        isSearching = true;
+        hasSearched = false;
+        errorMessage = null;
+        successMessage = null;
+        selectedRelease = null;
+        releases = [];
+        try
+        {
+            var query = $"?title={Uri.EscapeDataString(searchTitle.Trim())}";
+            if (!string.IsNullOrWhiteSpace(searchArtist))
+            {
+                query += $"&artist={Uri.EscapeDataString(searchArtist.Trim())}";
+            }
+
+            releases = await ApiClient.GetFromJsonAsync<List<MusicBrainzReleaseDto>>(
+                $"api/admin/musicbrainz/search{query}")
+                ?? throw new JsonException("The MusicBrainz search response was empty.");
+            hasSearched = true;
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "MusicBrainz search failed.");
+            errorMessage = "La recherche MusicBrainz a échoué. Le service peut être temporairement indisponible.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "The MusicBrainz search response was invalid.");
+            errorMessage = "La réponse de recherche MusicBrainz est invalide.";
+        }
+        finally
+        {
+            isSearching = false;
+        }
+    }
+
+    private async Task SelectReleaseAsync(MusicBrainzReleaseDto release)
+    {
+        isLoadingDetails = true;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            selectedRelease = await ApiClient.GetFromJsonAsync<MusicBrainzReleaseDto>(
+                $"api/admin/musicbrainz/releases/{release.MusicBrainzId}")
+                ?? throw new JsonException("The MusicBrainz release response was empty.");
+            editTitle = selectedRelease.Title;
+            editArtist = selectedRelease.ArtistName;
+            editReleaseDate = selectedRelease.ReleaseDate ?? editReleaseDate;
+            editGenre = SuggestionId.HasValue ? editGenre : string.Empty;
+            editCoverUrl = selectedRelease.CoverAvailable || !SuggestionId.HasValue
+                ? selectedRelease.CoverUrl
+                : editCoverUrl;
+            editDescription = SuggestionId.HasValue ? editDescription : null;
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not load MusicBrainz release {ReleaseId}.", release.MusicBrainzId);
+            errorMessage = "Impossible de charger les détails de cette sortie.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "MusicBrainz release response was invalid.");
+            errorMessage = "La réponse de la sortie MusicBrainz est invalide.";
+        }
+        finally
+        {
+            isLoadingDetails = false;
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        if (selectedRelease is null)
+        {
+            return;
+        }
+
+        isImporting = true;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            var request = new ImportMusicBrainzReleaseRequest
+            {
+                MusicBrainzId = selectedRelease.MusicBrainzId,
+                Title = editTitle.Trim(),
+                ArtistName = editArtist.Trim(),
+                ReleaseDate = editReleaseDate,
+                GenreName = editGenre.Trim(),
+                CoverUrl = editCoverUrl.Trim(),
+                Description = editDescription?.Trim()
+            };
+
+            using var response = SuggestionId is Guid suggestionId
+                ? await ApiClient.PostAsJsonAsync(
+                    $"api/admin/musicbrainz/suggestions/{suggestionId}/import",
+                    request)
+                : await ApiClient.PostAsJsonAsync("api/admin/musicbrainz/import", request);
+
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                errorMessage = "Cette suggestion a déjà été traitée.";
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<MusicBrainzImportResultDto>()
+                ?? throw new JsonException("The MusicBrainz import response was empty.");
+            successMessage = result.AlreadyPresent
+                ? $"« {result.Title} » était déjà présent ; les pistes et identifiants MusicBrainz ont été complétés."
+                : $"« {result.Title} » de {result.ArtistName} a été ajouté au catalogue.";
+
+            if (SuggestionId.HasValue)
+            {
+                Navigation.NavigateTo("/admin/suggestions");
+            }
+        }
+        catch (AccessTokenNotAvailableException exception)
+        {
+            exception.Redirect();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Could not import MusicBrainz release {ReleaseId}.", selectedRelease.MusicBrainzId);
+            errorMessage = "Impossible d’importer cet album. Vérifiez les informations et réessayez.";
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogError(exception, "MusicBrainz import response was invalid.");
+            errorMessage = "La réponse de l’import est invalide.";
+        }
+        finally
+        {
+            isImporting = false;
+        }
+    }
+
+    private static string FormatDuration(int durationMilliseconds)
+    {
+        var duration = TimeSpan.FromMilliseconds(durationMilliseconds);
+        return duration.TotalHours >= 1
+            ? duration.ToString(@"h\:mm\:ss")
+            : duration.ToString(@"m\:ss");
+    }
+}

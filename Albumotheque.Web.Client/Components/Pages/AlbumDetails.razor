@@ -70,6 +70,32 @@
                 </AuthorizeView>
             </div>
         </article>
+        @if (album.Tracks.Count > 0)
+        {
+            <section class="album-track-list" aria-labelledby="album-tracks-heading">
+                <div class="profile-section__heading">
+                    <h2 id="album-tracks-heading">Pistes <span>(@album.Tracks.Count)</span></h2>
+                </div>
+                <ol>
+                    @foreach (var track in album.Tracks)
+                    {
+                        <li>
+                            <span class="album-track-list__title">
+                                @if (track.DiscNumber > 1)
+                                {
+                                    <span>@track.DiscNumber.</span>
+                                }
+                                @track.Position. @track.Title
+                            </span>
+                            @if (track.DurationMilliseconds is int duration)
+                            {
+                                <span class="album-track-list__duration">@FormatDuration(duration)</span>
+                            }
+                        </li>
+                    }
+                </ol>
+            </section>
+        }
         <AlbumComments AlbumId="@album.Id" OnChanged="RefreshAlbumAsync" />
     }
 </section>
@@ -81,6 +107,14 @@
     private AlbumDetailDto? album;
     private bool isLoading;
     private string? errorMessage;
+
+    private static string FormatDuration(int durationMilliseconds)
+    {
+        var duration = TimeSpan.FromMilliseconds(durationMilliseconds);
+        return duration.TotalHours >= 1
+            ? duration.ToString(@"h\:mm\:ss")
+            : duration.ToString(@"m\:ss");
+    }
 
     protected override async Task OnParametersSetAsync()
     {

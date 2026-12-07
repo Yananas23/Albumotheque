@@ -46,6 +46,9 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                     b.Property<Guid>("GenreId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("MusicBrainzId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateOnly>("ReleaseDate")
                         .HasColumnType("date");
 
@@ -57,6 +60,10 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("GenreId");
+
+                    b.HasIndex("MusicBrainzId")
+                        .IsUnique()
+                        .HasFilter("[MusicBrainzId] IS NOT NULL");
 
                     b.HasIndex("ReleaseDate");
 
@@ -297,6 +304,40 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Albumotheque.Core.Entities.AlbumTrack", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AlbumId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("DiscNumber")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DurationMilliseconds")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AlbumId", "DiscNumber", "Position")
+                        .IsUnique();
+
+                    b.ToTable("AlbumTracks", t =>
+                        {
+                            t.HasCheckConstraint("CK_AlbumTracks_Position", "[DiscNumber] > 0 AND [Position] > 0 AND ([DurationMilliseconds] IS NULL OR [DurationMilliseconds] >= 0)");
+                        });
+                });
+
             modelBuilder.Entity("Albumotheque.Core.Entities.Artist", b =>
                 {
                     b.Property<Guid>("Id")
@@ -311,12 +352,19 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("nvarchar(2048)");
 
+                    b.Property<Guid?>("MusicBrainzId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("nvarchar(160)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("MusicBrainzId")
+                        .IsUnique()
+                        .HasFilter("[MusicBrainzId] IS NOT NULL");
 
                     b.HasIndex("Name")
                         .IsUnique();
@@ -600,6 +648,17 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                     b.Navigation("Genre");
                 });
 
+            modelBuilder.Entity("Albumotheque.Core.Entities.AlbumTrack", b =>
+                {
+                    b.HasOne("Albumotheque.Core.Entities.Album", "Album")
+                        .WithMany("Tracks")
+                        .HasForeignKey("AlbumId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Album");
+                });
+
             modelBuilder.Entity("Albumotheque.Core.Entities.Comment", b =>
                 {
                     b.HasOne("Albumotheque.Core.Entities.Album", "Album")
@@ -653,6 +712,8 @@ namespace Albumotheque.Infrastructure.Data.Migrations
                     b.Navigation("FeaturedAlbum");
 
                     b.Navigation("Ratings");
+
+                    b.Navigation("Tracks");
                 });
 
             modelBuilder.Entity("Albumotheque.Core.Entities.Artist", b =>

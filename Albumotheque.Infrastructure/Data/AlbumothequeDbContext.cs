@@ -7,6 +7,7 @@ public sealed class AlbumothequeDbContext(DbContextOptions<AlbumothequeDbContext
     : DbContext(options)
 {
     public DbSet<Album> Albums => Set<Album>();
+    public DbSet<AlbumTrack> AlbumTracks => Set<AlbumTrack>();
     public DbSet<Artist> Artists => Set<Artist>();
     public DbSet<Genre> Genres => Set<Genre>();
     public DbSet<Favorite> Favorites => Set<Favorite>();
@@ -20,6 +21,7 @@ public sealed class AlbumothequeDbContext(DbContextOptions<AlbumothequeDbContext
         ConfigureArtists(modelBuilder);
         ConfigureGenres(modelBuilder);
         ConfigureAlbums(modelBuilder);
+        ConfigureAlbumTracks(modelBuilder);
         ConfigureFavorites(modelBuilder);
         ConfigureRatings(modelBuilder);
         ConfigureComments(modelBuilder);
@@ -38,6 +40,9 @@ public sealed class AlbumothequeDbContext(DbContextOptions<AlbumothequeDbContext
             entity.Property(artist => artist.Biography).HasMaxLength(2000);
             entity.Property(artist => artist.ImageUrl).HasMaxLength(2048);
             entity.HasIndex(artist => artist.Name).IsUnique();
+            entity.HasIndex(artist => artist.MusicBrainzId)
+                .IsUnique()
+                .HasFilter("[MusicBrainzId] IS NOT NULL");
         });
     }
 
@@ -60,6 +65,9 @@ public sealed class AlbumothequeDbContext(DbContextOptions<AlbumothequeDbContext
             entity.Property(album => album.CoverUrl).HasMaxLength(2048).IsRequired();
             entity.Property(album => album.Description).HasMaxLength(4000);
             entity.Property(album => album.CreatedAt).IsRequired();
+            entity.HasIndex(album => album.MusicBrainzId)
+                .IsUnique()
+                .HasFilter("[MusicBrainzId] IS NOT NULL");
             entity.HasIndex(album => new { album.ArtistId, album.Title }).IsUnique();
             entity.HasIndex(album => album.ReleaseDate);
 
@@ -72,6 +80,23 @@ public sealed class AlbumothequeDbContext(DbContextOptions<AlbumothequeDbContext
                 .WithMany(genre => genre.Albums)
                 .HasForeignKey(album => album.GenreId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureAlbumTracks(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AlbumTrack>(entity =>
+        {
+            entity.HasKey(track => track.Id);
+            entity.Property(track => track.Title).HasMaxLength(300).IsRequired();
+            entity.HasIndex(track => new { track.AlbumId, track.DiscNumber, track.Position }).IsUnique();
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_AlbumTracks_Position",
+                "[DiscNumber] > 0 AND [Position] > 0 AND ([DurationMilliseconds] IS NULL OR [DurationMilliseconds] >= 0)"));
+            entity.HasOne(track => track.Album)
+                .WithMany(album => album.Tracks)
+                .HasForeignKey(track => track.AlbumId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 

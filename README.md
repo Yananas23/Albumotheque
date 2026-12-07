@@ -9,7 +9,8 @@ Albumothèque est une bibliothèque musicale virtuelle : les visiteurs peuvent d
 - Fiches détaillées avec notes et commentaires.
 - Profil utilisateur : favoris, notes, commentaires et suggestions.
 - Administration protégée par le rôle Keycloak `Admin` : modération, sélection éditoriale et traitement des suggestions.
-- Données de démonstration fictives, sans dépendance à une API musicale externe.
+- Recherche et importation administrateur depuis MusicBrainz, pochettes Cover Art Archive et pistes disponibles.
+- Données de démonstration fictives ; l’application reste utilisable sans disponibilité des services musicaux externes.
 
 ## Technologies et architecture
 
@@ -99,6 +100,16 @@ En développement, Aspire lance SQL Server et fournit la chaîne de connexion à
 Les endpoints publics du catalogue sont sous `/api/albums` et `/api/genres`. Les interactions, le profil et les suggestions nécessitent un jeton Keycloak valide. Les endpoints `/api/admin/*` requièrent le rôle `Admin`.
 
 En environnement de développement, le document OpenAPI est accessible sur l'API à `/openapi/v1.json` ; consultez Aspire pour connaître son port courant.
+
+### Import MusicBrainz
+
+Depuis **Administration → Importer depuis MusicBrainz**, un administrateur peut rechercher une sortie, vérifier/corriger les métadonnées et importer l’album. Le parcours de traitement d’une suggestion propose aussi cette recherche et accepte la suggestion dans la même transaction que l’import.
+
+Les appels MusicBrainz et Cover Art Archive sont effectués uniquement par l’API, après une action explicite d’administration. Les réponses de recherche/détail et la disponibilité des pochettes sont mises en cache en mémoire ; MusicBrainz est limité à une requête par seconde par instance de l’API et les requêtes ont un délai maximal de 10 secondes. Les MBID d’album et d’artiste, ainsi que les pistes récupérées, sont persistés localement. Les champs absents peuvent être corrigés avant l’import ; si aucune pochette n’est disponible, l’image locale de remplacement est utilisée.
+
+Un User-Agent identifiable est envoyé par défaut (`Albumotheque/1.0 (+https://github.com/)`). Pour fournir les coordonnées de votre dépôt public à MusicBrainz, configurez localement la variable `MusicBrainz__UserAgent`, par exemple `Albumotheque/1.0 (+https://github.com/<compte>/<depot>)`. Ne mettez pas cette configuration dans un secret ; elle ne contient aucune donnée sensible.
+
+Les endpoints d’administration correspondants sont `GET /api/admin/musicbrainz/search`, `GET /api/admin/musicbrainz/releases/{musicBrainzId}`, `POST /api/admin/musicbrainz/import` et `POST /api/admin/musicbrainz/suggestions/{suggestionId}/import`. Ils exigent tous le rôle Keycloak `Admin`.
 
 ## Tests
 

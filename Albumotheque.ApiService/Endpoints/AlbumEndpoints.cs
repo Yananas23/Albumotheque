@@ -203,7 +203,16 @@ public static class AlbumEndpoints
                 candidate.Ratings.Count,
                 candidate.Favorites.Count,
                 candidate.Comments.Count,
-                candidate.FeaturedAlbum != null))
+                candidate.FeaturedAlbum != null,
+                candidate.Tracks
+                    .OrderBy(track => track.DiscNumber)
+                    .ThenBy(track => track.Position)
+                    .Select(track => new AlbumTrackDto(
+                        track.DiscNumber,
+                        track.Position,
+                        track.Title,
+                        track.DurationMilliseconds))
+                    .ToList()))
             .SingleOrDefaultAsync(cancellationToken);
 
         return album is null ? Results.NotFound() : Results.Ok(album);

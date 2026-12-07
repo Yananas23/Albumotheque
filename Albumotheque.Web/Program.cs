@@ -8,6 +8,7 @@ builder.AddServiceDefaults();
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveWebAssemblyComponents();
+builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
@@ -24,6 +25,7 @@ else
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
+app.UseAuthorization();
 
 app.UseAntiforgery();
 
@@ -38,7 +40,8 @@ app.MapGet("/auth/config", (IConfiguration configuration) =>
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveWebAssemblyRenderMode()
-    .AddAdditionalAssemblies(typeof(Albumotheque.Web.Client._Imports).Assembly);
+    .AddAdditionalAssemblies(typeof(Albumotheque.Web.Client._Imports).Assembly)
+    .AllowAnonymous();
 
 app.MapDefaultEndpoints();
 

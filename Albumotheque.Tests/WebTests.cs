@@ -37,6 +37,7 @@ public class WebTests
         await app.ResourceNotifications.WaitForResourceHealthyAsync("webfrontend", cancellationToken).WaitAsync(DefaultTimeout, cancellationToken);
         var response = await httpClient.GetAsync("/", cancellationToken);
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        var protectedClientRouteResponse = await httpClient.GetAsync("/profile", cancellationToken);
         var coverResponse = await httpClient.GetAsync("/images/covers/album-cover.svg", cancellationToken);
         var authenticationScriptResponse = await httpClient.GetAsync(
             "/_content/Microsoft.AspNetCore.Components.WebAssembly.Authentication/AuthenticationService.js",
@@ -146,6 +147,9 @@ public class WebTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("blazor.web.js", content);
         Assert.Contains("AuthenticationService.js", content);
+        Assert.True(
+            protectedClientRouteResponse.StatusCode == HttpStatusCode.OK,
+            await protectedClientRouteResponse.Content.ReadAsStringAsync(cancellationToken));
         Assert.Equal(HttpStatusCode.OK, coverResponse.StatusCode);
         Assert.Equal("image/svg+xml", coverResponse.Content.Headers.ContentType?.MediaType);
         Assert.Equal(HttpStatusCode.OK, authenticationScriptResponse.StatusCode);

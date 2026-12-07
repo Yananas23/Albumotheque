@@ -31,14 +31,11 @@ builder.Services.AddScoped(_ => new PublicCatalogClient(new HttpClient
     BaseAddress = new Uri(runtimeOptions.ApiBaseUrl)
 }));
 
+builder.Services.AddHttpClient("AuthenticatedApi", client =>
+    client.BaseAddress = new Uri(runtimeOptions.ApiBaseUrl))
+    .AddHttpMessageHandler(sp => sp.GetRequiredService<AuthorizationMessageHandler>()
+        .ConfigureHandler(authorizedUrls: [runtimeOptions.ApiBaseUrl]));
 builder.Services.AddScoped(sp =>
-{
-    var handler = sp.GetRequiredService<AuthorizationMessageHandler>()
-        .ConfigureHandler(authorizedUrls: [runtimeOptions.ApiBaseUrl]);
-    return new HttpClient(handler)
-    {
-        BaseAddress = new Uri(runtimeOptions.ApiBaseUrl)
-    };
-});
+    sp.GetRequiredService<IHttpClientFactory>().CreateClient("AuthenticatedApi"));
 
 await builder.Build().RunAsync();

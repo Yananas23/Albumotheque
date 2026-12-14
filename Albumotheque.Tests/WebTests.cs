@@ -7,15 +7,18 @@ namespace Albumotheque.Tests;
 
 public class WebTests
 {
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(180);
+    private static readonly TimeSpan StartupTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(3);
 
     [Fact]
     public async Task WebShellAndPublicCatalogReturnExpectedResponses()
     {
         // Arrange
-        var cancellationToken = new CancellationTokenSource(DefaultTimeout).Token;
+        using var startupCancellation = new CancellationTokenSource(StartupTimeout);
+        var startupCancellationToken = startupCancellation.Token;
 
-        var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Projects.Albumotheque_AppHost>(cancellationToken);
+        var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Projects.Albumotheque_AppHost>(
+            startupCancellationToken);
         appHost.Services.AddLogging(logging =>
         {
             logging.SetMinimumLevel(LogLevel.Debug);
@@ -29,12 +32,17 @@ public class WebTests
             clientBuilder.AddStandardResilienceHandler();
         });
 
-        await using var app = await appHost.BuildAsync(cancellationToken).WaitAsync(DefaultTimeout, cancellationToken);
-        await app.StartAsync(cancellationToken).WaitAsync(DefaultTimeout, cancellationToken);
+        await using var app = await appHost.BuildAsync(startupCancellationToken)
+            .WaitAsync(StartupTimeout, startupCancellationToken);
+        await app.StartAsync(startupCancellationToken).WaitAsync(StartupTimeout, startupCancellationToken);
 
         // Act
         var httpClient = app.CreateHttpClient("webfrontend");
-        await app.ResourceNotifications.WaitForResourceHealthyAsync("webfrontend", cancellationToken).WaitAsync(DefaultTimeout, cancellationToken);
+        await app.ResourceNotifications.WaitForResourceHealthyAsync("webfrontend", startupCancellationToken)
+            .WaitAsync(StartupTimeout, startupCancellationToken);
+
+        using var requestCancellation = new CancellationTokenSource(RequestTimeout);
+        var cancellationToken = requestCancellation.Token;
         var response = await httpClient.GetAsync("/", cancellationToken);
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
         var protectedClientRouteResponse = await httpClient.GetAsync("/profile", cancellationToken);

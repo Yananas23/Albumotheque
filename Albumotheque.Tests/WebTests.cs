@@ -24,6 +24,11 @@ public class WebTests
             logging.SetMinimumLevel(LogLevel.Debug);
             logging.AddFilter(appHost.Environment.ApplicationName, LogLevel.Debug);
             logging.AddFilter("Aspire.", LogLevel.Debug);
+            logging.AddSimpleConsole(options =>
+            {
+                options.SingleLine = true;
+                options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffK ";
+            });
         });
         appHost.Services.ConfigureHttpClientDefaults(clientBuilder =>
         {

@@ -13,6 +13,13 @@ var keycloak = builder.AddKeycloak("keycloak")
     .WithDataVolume()
     .WithRealmImport("Keycloak");
 
+if (isCi)
+{
+#pragma warning disable ASPIRECERTIFICATES001
+    keycloak.WithoutHttpsCertificate();
+#pragma warning restore ASPIRECERTIFICATES001
+}
+
 var apiService = (isCi
     ? builder.AddProject<Projects.Albumotheque_ApiService>("apiservice", launchProfileName: "http")
     : builder.AddProject<Projects.Albumotheque_ApiService>("apiservice"))

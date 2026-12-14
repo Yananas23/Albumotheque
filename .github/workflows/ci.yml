@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
@@ -34,4 +34,24 @@ jobs:
           docker pull quay.io/keycloak/keycloak:26.6
 
       - name: Test
-        run: dotnet test Albumotheque.sln --configuration Release --no-build
+        run: |
+          (
+            while sleep 30; do
+              echo "::group::Docker diagnostics"
+              docker ps --all --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+              for container in $(docker ps --all --quiet); do
+                echo "=== $container ==="
+                docker inspect --format '{{.Name}} {{.State.Status}} exit={{.State.ExitCode}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container"
+                docker logs --tail 30 "$container" 2>&1 || true
+              done
+              echo "::endgroup::"
+            done
+          ) &
+          monitor_pid=$!
+          set +e
+          dotnet test Albumotheque.sln --configuration Release --no-build --logger "console;verbosity=detailed"
+          test_status=$?
+          set -e
+          kill "$monitor_pid" 2>/dev/null || true
+          wait "$monitor_pid" 2>/dev/null || true
+          exit "$test_status"

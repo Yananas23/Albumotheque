@@ -17,8 +17,19 @@ public class WebTests
         using var startupCancellation = new CancellationTokenSource(StartupTimeout);
         var startupCancellationToken = startupCancellation.Token;
 
-        var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Projects.Albumotheque_AppHost>(
-            startupCancellationToken);
+        var previousCiValue = Environment.GetEnvironmentVariable("CI");
+        IDistributedApplicationTestingBuilder appHost;
+        try
+        {
+            Environment.SetEnvironmentVariable("CI", "true");
+            appHost = await DistributedApplicationTestingBuilder.CreateAsync<Projects.Albumotheque_AppHost>(
+                startupCancellationToken);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CI", previousCiValue);
+        }
+
         appHost.Services.AddLogging(logging =>
         {
             logging.SetMinimumLevel(LogLevel.Debug);

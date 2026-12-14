@@ -4,14 +4,22 @@ var isCi = string.Equals(
     "true",
     StringComparison.OrdinalIgnoreCase);
 
-var sqlServer = builder.AddSqlServer("sql")
-    .WithDataVolume()
-    .WithLifetime(ContainerLifetime.Persistent);
+var sqlServer = builder.AddSqlServer("sql");
+if (!isCi)
+{
+    sqlServer.WithDataVolume()
+        .WithLifetime(ContainerLifetime.Persistent);
+}
+
 var albumothequeDb = sqlServer.AddDatabase("albumothequedb");
 
-var keycloak = builder.AddKeycloak("keycloak")
-    .WithDataVolume()
-    .WithRealmImport("Keycloak");
+var keycloak = builder.AddKeycloak("keycloak");
+if (!isCi)
+{
+    keycloak.WithDataVolume();
+}
+
+keycloak.WithRealmImport("Keycloak");
 
 var apiService = (isCi
     ? builder.AddProject<Projects.Albumotheque_ApiService>("apiservice", launchProfileName: "http")

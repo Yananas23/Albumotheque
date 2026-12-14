@@ -37,7 +37,7 @@ builder.Services
     {
         options.Authority = keycloakAuthority;
         options.Audience = "albumotheque-api";
-        options.RequireHttpsMetadata = true;
+        options.RequireHttpsMetadata = builder.Environment.IsProduction();
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {

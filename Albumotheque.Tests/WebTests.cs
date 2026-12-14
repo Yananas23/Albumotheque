@@ -24,11 +24,6 @@ public class WebTests
             logging.SetMinimumLevel(LogLevel.Debug);
             logging.AddFilter(appHost.Environment.ApplicationName, LogLevel.Debug);
             logging.AddFilter("Aspire.", LogLevel.Debug);
-            logging.AddSimpleConsole(options =>
-            {
-                options.SingleLine = true;
-                options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffK ";
-            });
         });
         appHost.Services.ConfigureHttpClientDefaults(clientBuilder =>
         {
@@ -40,7 +35,7 @@ public class WebTests
         await app.StartAsync(startupCancellationToken).WaitAsync(StartupTimeout, startupCancellationToken);
 
         // Act
-        var httpClient = app.CreateHttpClient("webfrontend");
+        var httpClient = app.CreateHttpClient("webfrontend", "http");
         await app.ResourceNotifications.WaitForResourceHealthyAsync("webfrontend", startupCancellationToken)
             .WaitAsync(StartupTimeout, startupCancellationToken);
 
@@ -55,7 +50,7 @@ public class WebTests
             cancellationToken);
         var authConfigResponse = await httpClient.GetAsync("/auth/config", cancellationToken);
         var authConfig = await authConfigResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-        var apiClient = app.CreateHttpClient("apiservice");
+        var apiClient = app.CreateHttpClient("apiservice", "http");
         var albumsResponse = await apiClient.GetAsync(
             "/api/albums?page=1&pageSize=4&sortBy=date",
             cancellationToken);
@@ -177,7 +172,7 @@ public class WebTests
         Assert.Equal(HttpStatusCode.OK, authenticationScriptResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, authConfigResponse.StatusCode);
         Assert.EndsWith("/realms/albumotheque", authConfig.GetProperty("authority").GetString());
-        Assert.StartsWith("https://", authConfig.GetProperty("apiBaseUrl").GetString());
+        Assert.StartsWith("http", authConfig.GetProperty("apiBaseUrl").GetString());
         Assert.Equal(HttpStatusCode.OK, albumsResponse.StatusCode);
         Assert.NotNull(albums);
         Assert.Equal(15, albums.TotalCount);

@@ -1,4 +1,8 @@
 var builder = DistributedApplication.CreateBuilder(args);
+var isCi = string.Equals(
+    builder.Configuration["CI"],
+    "true",
+    StringComparison.OrdinalIgnoreCase);
 
 var sqlServer = builder.AddSqlServer("sql")
     .WithDataVolume()
@@ -9,24 +13,34 @@ var keycloak = builder.AddKeycloak("keycloak")
     .WithDataVolume()
     .WithRealmImport("Keycloak");
 
-var apiService = builder.AddProject<Projects.Albumotheque_ApiService>("apiservice")
+var apiService = (isCi
+    ? builder.AddProject<Projects.Albumotheque_ApiService>("apiservice", launchProfileName: "http")
+    : builder.AddProject<Projects.Albumotheque_ApiService>("apiservice"))
     .WithExternalHttpEndpoints()
     .WithReference(albumothequeDb)
     .WithReference(keycloak)
     .WaitFor(albumothequeDb)
     .WaitFor(keycloak)
-    .WithHttpHealthCheck("/health");
+    .WithHttpHealthCheck("/health", endpointName: "http");
 
-var webFrontend = builder.AddProject<Projects.Albumotheque_Web>("webfrontend")
+var webFrontend = (isCi
+    ? builder.AddProject<Projects.Albumotheque_Web>("webfrontend", launchProfileName: "http")
+    : builder.AddProject<Projects.Albumotheque_Web>("webfrontend"))
     .WithExternalHttpEndpoints()
-    .WithHttpHealthCheck("/health")
+    .WithHttpHealthCheck("/health", endpointName: "http")
     .WithReference(apiService)
     .WithReference(keycloak)
     .WaitFor(keycloak)
     .WaitFor(apiService);
 
 apiService
-    .WithEnvironment("Cors__AllowedOrigins__0", webFrontend.GetEndpoint("http"))
-    .WithEnvironment("Cors__AllowedOrigins__1", webFrontend.GetEndpoint("https"));
+    .WithEnvironment("Cors__AllowedOrigins__0", webFrontend.GetEndpoint("http"));
+
+if (!isCi)
+{
+    apiService.WithEnvironment(
+        "Cors__AllowedOrigins__1",
+        webFrontend.GetEndpoint("https"));
+}
 
 builder.Build().Run();

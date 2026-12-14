@@ -28,5 +28,10 @@ jobs:
       - name: Build
         run: dotnet build Albumotheque.sln --configuration Release --no-restore
 
+      - name: Pre-pull Aspire container images
+        run: |
+          docker pull mcr.microsoft.com/mssql/server:2022-latest
+          docker pull quay.io/keycloak/keycloak:26.6
+
       - name: Test
         run: dotnet test Albumotheque.sln --configuration Release --no-build

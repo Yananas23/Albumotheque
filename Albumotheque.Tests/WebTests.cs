@@ -7,7 +7,7 @@ namespace Albumotheque.Tests;
 
 public class WebTests
 {
-    private static readonly TimeSpan StartupTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan StartupTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(3);
 
     [Fact]
